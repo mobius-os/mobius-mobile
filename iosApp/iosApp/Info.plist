@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<!-- AppDelegate passes the APNs token to Firebase itself, so Firebase needn't swizzle it. -->
+	<key>FirebaseAppDelegateProxyEnabled</key>
+	<false/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Your workspace uses your location while you share it.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<!-- Location tracking the workspace asks to keep up in the background (IosLocation). -->
+		<string>location</string>
+		<string>remote-notification</string>
+	</array>
+</dict>
+</plist>

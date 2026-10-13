@@ -1,0 +1,106 @@
+package you.mobius.app
+
+/** The name of the message channel between the page script and the app. */
+internal const val BRIDGE_NAME = "mobiusNative"
+
+/** The `registerPush` message the page script sends. */
+internal const val REGISTER_PUSH = "registerPush"
+
+/** The `startLocation` message; its data has the page's `background`, `interval` and `distance`. */
+internal const val START_LOCATION = "startLocation"
+
+/** The `stopLocation` message. */
+internal const val STOP_LOCATION = "stopLocation"
+
+/** The page function [locationDeliveryScript] calls; it's only there while the page listens. */
+private const val DELIVER_LOCATION = "__mobiusDeliverLocation"
+
+/**
+ * Defines `window.MobiusNative` in pages from [origin] only, at document start:
+ *
+ * ```js
+ * await MobiusNative.registerPush()  // { token, platform: "android" | "ios" }, or null
+ * addEventListener("mobius:push-token", e => e.detail)  // { token, platform } when the token changes
+ *
+ * // Resolves with "started", "denied", "disabled" (location is off; iOS says "denied" then) or
+ * // "unavailable" (Android: a background start while the app isn't on screen). Calling it
+ * // again changes the options. With background: true, tracking goes on while the app is in the
+ * // background, with a notification on Android and the location indicator on iOS. interval (ms,
+ * // default 10000) and distance (m, default 0) are the least time and distance between positions.
+ * await MobiusNative.startLocation({ background, interval, distance })
+ * await MobiusNative.stopLocation()  // "stopped"
+ * // Positions arrive in batches, oldest first: { latitude, longitude, accuracy, altitude, speed,
+ * // heading, timestamp }, with null for what the device doesn't know. Positions taken while the
+ * // page can't run (the app is in the background on iOS, or the page is reloading or closed) come
+ * // once the page is back and has called startLocation again, which a reloaded page must do.
+ * addEventListener("mobius:location", e => e.detail.positions)
+ * ```
+ *
+ * The user stopping location in the app (by leaving the workspace) ends tracking too.
+ *
+ * [post] is a JS expression for a function that sends a message type, with optional data, to the
+ * app and returns a promise of the reply.
+ */
+internal fun bridgeScript(origin: String, post: String): String =
+    """
+    (() => {
+      if (location.origin !== ${jsString(origin)} || window.MobiusNative) return;
+      const post = $post;
+      const number = (value) => (typeof value === "number" && isFinite(value) ? value : null);
+      let listening = false;
+      Object.defineProperty(window, "$DELIVER_LOCATION", {
+        value: (positions) => {
+          if (!listening) return false;
+          window.dispatchEvent(new CustomEvent("mobius:location", { detail: { positions } }));
+          return true;
+        },
+      });
+      window.MobiusNative = Object.freeze({
+        registerPush: () => post(${jsString(REGISTER_PUSH)}),
+        startLocation: (options = {}) => {
+          listening = true;
+          return post(${jsString(START_LOCATION)}, {
+            background: options.background === true,
+            interval: number(options.interval),
+            distance: number(options.distance),
+          });
+        },
+        stopLocation: () => post(${jsString(STOP_LOCATION)}),
+      });
+    })();
+    """.trimIndent()
+
+/** The reply to [REGISTER_PUSH], as a JS/JSON expression. */
+internal fun pushRegistrationJs(token: String?, platform: String): String =
+    if (token == null) "null" else """{"token":${jsString(token)},"platform":${jsString(platform)}}"""
+
+/** Fires `mobius:push-token` in the page. */
+internal fun tokenRefreshScript(token: String, platform: String): String =
+    "window.dispatchEvent(new CustomEvent(\"mobius:push-token\", { detail: ${pushRegistrationJs(token, platform)} }));"
+
+/** Hands [positions] to the page; the script returns `true` if the page took them. */
+internal fun locationDeliveryScript(positions: List<Position>): String =
+    "window.$DELIVER_LOCATION?.([${positions.joinToString(",", transform = ::positionJs)}]) === true"
+
+private fun positionJs(position: Position): String = with(position) {
+    """{"latitude":${jsNumber(latitude)},"longitude":${jsNumber(longitude)},"accuracy":${jsNumber(accuracy)},""" +
+        """"altitude":${jsNumber(altitude)},"speed":${jsNumber(speed)},"heading":${jsNumber(heading)},""" +
+        """"timestamp":$timestamp}"""
+}
+
+/** [value] as a JS (and JSON) number, or null. */
+internal fun jsNumber(value: Double?): String = value?.takeIf { it.isFinite() }?.toString() ?: "null"
+
+/** [value] as a JS (and JSON) string literal. */
+internal fun jsString(value: String): String = buildString {
+    append('"')
+    value.forEach { c ->
+        when {
+            c == '"' -> append("\\\"")
+            c == '\\' -> append("\\\\")
+            c < ' ' || c == ' ' || c == ' ' -> append("\\u").append(c.code.toString(16).padStart(4, '0'))
+            else -> append(c)
+        }
+    }
+    append('"')
+}

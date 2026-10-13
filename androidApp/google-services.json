@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "108837969113",
+    "project_id": "mobius-4a88d",
+    "storage_bucket": "mobius-4a88d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:108837969113:android:ed5d0e8eaed9d5fba672c8",
+        "android_client_info": {
+          "package_name": "you.mobius.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAh_kQt1WLaV74X-od0Ul6aw-Qi0e2SAxg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
