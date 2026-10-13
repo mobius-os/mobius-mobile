@@ -12,6 +12,17 @@
             android:name="you.mobius.app.LocationService"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <!-- Camera output for a page's file input; see FileChooser.android.kt. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.uploads"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/upload_paths" />
+        </provider>
     </application>
 
 </manifest>

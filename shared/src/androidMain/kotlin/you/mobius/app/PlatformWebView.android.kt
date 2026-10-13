@@ -3,7 +3,6 @@ package you.mobius.app
 import android.annotation.SuppressLint
 import android.view.ViewGroup
 import android.webkit.CookieManager
-import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -71,6 +70,7 @@ actual fun PlatformWebView(url: String, onLoaded: () -> Unit, onExit: () -> Unit
         }
     }
     val currentRequestLocationStart by rememberUpdatedState(requestLocationStart)
+    val showFileChooser by rememberUpdatedState(rememberFileChooser())
 
     // Foreground tracking, while the app is on screen. LocationService does background tracking.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -131,7 +131,7 @@ actual fun PlatformWebView(url: String, onLoaded: () -> Unit, onExit: () -> Unit
                 cookies.setAcceptCookie(true)
                 cookies.setAcceptThirdPartyCookies(this, true)
                 webViewClient = LoadReportingClient { currentOnLoaded() }
-                webChromeClient = WebChromeClient()
+                webChromeClient = FileChooserClient { callback, params -> showFileChooser(callback, params) }
                 if (origin !=
                     null
                 ) {
