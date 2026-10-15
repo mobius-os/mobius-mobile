@@ -70,7 +70,7 @@ actual fun PlatformWebView(url: String, onLoaded: () -> Unit, onExit: () -> Unit
         }
     }
     val currentRequestLocationStart by rememberUpdatedState(requestLocationStart)
-    val showFileChooser by rememberUpdatedState(rememberFileChooser())
+    val fileChooser = rememberFileChooser()
 
     // Foreground tracking, while the app is on screen. LocationService does background tracking.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -131,7 +131,7 @@ actual fun PlatformWebView(url: String, onLoaded: () -> Unit, onExit: () -> Unit
                 cookies.setAcceptCookie(true)
                 cookies.setAcceptThirdPartyCookies(this, true)
                 webViewClient = LoadReportingClient { currentOnLoaded() }
-                webChromeClient = FileChooserClient { callback, params -> showFileChooser(callback, params) }
+                webChromeClient = FileChooserClient(fileChooser::show)
                 if (origin !=
                     null
                 ) {
