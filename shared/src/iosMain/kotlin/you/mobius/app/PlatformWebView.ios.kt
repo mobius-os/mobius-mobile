@@ -103,19 +103,22 @@ private class NativeBridge(val origin: String) :
     NSObject(),
     WKScriptMessageHandlerWithReplyProtocol {
     private var webView: WKWebView? = null
+    private val filePicker = FilePicker()
 
     fun attachTo(webView: WKWebView) {
         this.webView = webView
         val post =
             "(type, data) => window.webkit.messageHandlers.$BRIDGE_NAME.postMessage({ type, data }).then(JSON.parse)"
         val controller = webView.configuration.userContentController
-        controller.addUserScript(
-            WKUserScript(
-                source = bridgeScript(origin, post),
-                injectionTime = WKUserScriptInjectionTime.WKUserScriptInjectionTimeAtDocumentStart,
-                forMainFrameOnly = true,
-            ),
-        )
+        listOf(bridgeScript(origin, post), filePickerScript(origin, post)).forEach { script ->
+            controller.addUserScript(
+                WKUserScript(
+                    source = script,
+                    injectionTime = WKUserScriptInjectionTime.WKUserScriptInjectionTimeAtDocumentStart,
+                    forMainFrameOnly = true,
+                ),
+            )
+        }
         controller.addScriptMessageHandlerWithReply(this, contentWorld = WKContentWorld.pageWorld, name = BRIDGE_NAME)
     }
 
@@ -168,6 +171,17 @@ private class NativeBridge(val origin: String) :
             STOP_LOCATION -> {
                 LocationBridge.stop()
                 respond(jsString("stopped"))
+            }
+
+            PICK_FILES -> {
+                val data = body["data"] as? Map<*, *>
+                val request = FileRequest(
+                    accept = data?.get("accept") as? String ?: "",
+                    multiple = data?.get("multiple").asBoolean() == true,
+                    capture = data?.get("capture").asBoolean() == true,
+                )
+                val view = webView ?: return respond("null")
+                filePicker.pick(view, request, respond)
             }
 
             else -> replyHandler(null, "Unknown message")

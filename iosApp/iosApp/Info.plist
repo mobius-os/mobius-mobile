@@ -7,6 +7,9 @@
 	<!-- AppDelegate passes the APNs token to Firebase itself, so Firebase needn't swizzle it. -->
 	<key>FirebaseAppDelegateProxyEnabled</key>
 	<false/>
+	<!-- The camera opens for the workspace's Camera attachment item (FilePicker). -->
+	<key>NSCameraUsageDescription</key>
+	<string>Your workspace uses the camera to take photos and videos you attach.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Your workspace uses your location while you share it.</string>
 	<key>UIBackgroundModes</key>
