@@ -71,6 +71,7 @@ actual fun PlatformWebView(url: String, onLoaded: () -> Unit, onExit: () -> Unit
     }
     val currentRequestLocationStart by rememberUpdatedState(requestLocationStart)
     val fileChooser = rememberFileChooser()
+    val steps = rememberSteps()
 
     // Foreground tracking, while the app is on screen. LocationService does background tracking.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -135,7 +136,7 @@ actual fun PlatformWebView(url: String, onLoaded: () -> Unit, onExit: () -> Unit
                 if (origin !=
                     null
                 ) {
-                    installNativeBridge(origin) { options, done -> currentRequestLocationStart(options, done) }
+                    installNativeBridge(origin, steps) { options, done -> currentRequestLocationStart(options, done) }
                 }
                 loadUrl(url)
                 webView = this
@@ -149,21 +150,24 @@ actual fun PlatformWebView(url: String, onLoaded: () -> Unit, onExit: () -> Unit
     )
 }
 
-/** Sends a message type to the app and resolves with its reply. */
+/** Sends a message type to the app and resolves with its reply, or rejects with its error. */
 private val AndroidPost =
     """
     (() => {
       let next = 0;
       const pending = new Map();
-      return (type, data) => new Promise((resolve) => {
+      return (type, data) => new Promise((resolve, reject) => {
         const channel = window.$BRIDGE_NAME;
         channel.onmessage = (event) => {
           const reply = JSON.parse(event.data);
-          pending.get(reply.id)?.(reply.result);
+          const settle = pending.get(reply.id);
           pending.delete(reply.id);
+          if (!settle) return;
+          if ("error" in reply) settle.reject(new Error(reply.error));
+          else settle.resolve(reply.result);
         };
         const id = ++next;
-        pending.set(id, resolve);
+        pending.set(id, { resolve, reject });
         channel.postMessage(JSON.stringify({ type, id, data }));
       });
     })()
@@ -172,6 +176,7 @@ private val AndroidPost =
 /** Adds `window.MobiusNative` (see [bridgeScript]) to the workspace's pages, and only to those. */
 private fun WebView.installNativeBridge(
     origin: String,
+    steps: Steps,
     startLocation: (LocationOptions, (LocationStart) -> Unit) -> Unit,
 ) {
     // Both are in every WebView from the last several years; without them there's no bridge.
@@ -186,6 +191,7 @@ private fun WebView.installNativeBridge(
         if (!isMainFrame || request == null) return@addWebMessageListener
         val id = request.optInt("id")
         val respond = { result: String -> reply.postMessage("""{"id":$id,"result":$result}""") }
+        val fail = { error: String -> reply.postMessage("""{"id":$id,"error":${jsString(error)}}""") }
         when (request.optString("type")) {
             REGISTER_PUSH -> PushBridge.requestRegistration { token -> respond(pushRegistrationJs(token, PLATFORM)) }
 
@@ -206,6 +212,24 @@ private fun WebView.installNativeBridge(
                 LocationBridge.stop()
                 respond(jsString("stopped"))
             }
+
+            GET_STEPS_STATUS -> steps.status { respond(stepsStatusJs(it)) }
+
+            REQUEST_STEPS_PERMISSION -> steps.requestPermission { respond(stepsStatusJs(it)) }
+
+            READ_STEPS -> {
+                val data = request.optJSONObject("data")
+                val from = data?.optNumber("from")
+                val to = data?.optNumber("to")
+                val error = stepsRangeError(from, to)
+                if (error != null || from == null || to == null) {
+                    fail(error.orEmpty())
+                } else {
+                    steps.read(from.toLong(), to.toLong(), respond, fail)
+                }
+            }
+
+            STOP_STEPS -> steps.stop { respond(stepsStatusJs(it)) }
         }
     }
     WebViewCompat.addDocumentStartJavaScript(this, bridgeScript(origin, AndroidPost), allowedOrigins)

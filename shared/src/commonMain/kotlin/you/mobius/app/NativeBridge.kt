@@ -12,6 +12,12 @@ internal const val START_LOCATION = "startLocation"
 /** The `stopLocation` message. */
 internal const val STOP_LOCATION = "stopLocation"
 
+/** The step messages; see [bridgeScript] and StepsBridge.kt. `readSteps` data has `from` and `to`. */
+internal const val GET_STEPS_STATUS = "getStepsStatus"
+internal const val REQUEST_STEPS_PERMISSION = "requestStepsPermission"
+internal const val READ_STEPS = "readSteps"
+internal const val STOP_STEPS = "stopSteps"
+
 /** The page function [locationDeliveryScript] calls; it's only there while the page listens. */
 private const val DELIVER_LOCATION = "__mobiusDeliverLocation"
 
@@ -34,12 +40,22 @@ private const val DELIVER_LOCATION = "__mobiusDeliverLocation"
  * // page can't run (the app is in the background on iOS, or the page is reloading or closed) come
  * // once the page is back and has called startLocation again, which a reloaded page must do.
  * addEventListener("mobius:location", e => e.detail.positions)
+ *
+ * // Step counts, which the phone keeps itself; the page reads them when it likes. Status is
+ * // { status: "granted" | "not-granted" | "unavailable" | "needs-update", source, historyDays,
+ * // reason? }. Only requestStepsPermission shows anything, so call it from a tap.
+ * await MobiusNative.getStepsStatus()
+ * await MobiusNative.requestStepsPermission()
+ * // Hourly buckets on local-time hours, up to now, for at most 31 days; hours without steps
+ * // may be missing: { source, buckets: [{ start, end, steps }] }. Rejects for a longer range.
+ * await MobiusNative.readSteps({ from, to })
+ * await MobiusNative.stopSteps()  // stops counting in the background; history stays
  * ```
  *
  * The user stopping location in the app (by leaving the workspace) ends tracking too.
  *
  * [post] is a JS expression for a function that sends a message type, with optional data, to the
- * app and returns a promise of the reply.
+ * app and returns a promise of the reply, which rejects with an Error if the app sends one.
  */
 internal fun bridgeScript(origin: String, post: String): String =
     """
@@ -66,6 +82,10 @@ internal fun bridgeScript(origin: String, post: String): String =
           });
         },
         stopLocation: () => post(${jsString(STOP_LOCATION)}),
+        getStepsStatus: () => post(${jsString(GET_STEPS_STATUS)}),
+        requestStepsPermission: () => post(${jsString(REQUEST_STEPS_PERMISSION)}),
+        readSteps: (range = {}) => post(${jsString(READ_STEPS)}, { from: number(range.from), to: number(range.to) }),
+        stopSteps: () => post(${jsString(STOP_STEPS)}),
       });
     })();
     """.trimIndent()

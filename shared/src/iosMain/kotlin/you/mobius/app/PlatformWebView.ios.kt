@@ -184,6 +184,24 @@ private class NativeBridge(val origin: String) :
                 filePicker.pick(view, request, respond)
             }
 
+            GET_STEPS_STATUS -> IosSteps.status { respond(stepsStatusJs(it)) }
+
+            REQUEST_STEPS_PERMISSION -> IosSteps.requestPermission { respond(stepsStatusJs(it)) }
+
+            READ_STEPS -> {
+                val data = body["data"] as? Map<*, *>
+                val from = data?.get("from").asDouble()
+                val to = data?.get("to").asDouble()
+                val error = stepsRangeError(from, to)
+                if (error != null || from == null || to == null) {
+                    replyHandler(null, error.orEmpty())
+                } else {
+                    IosSteps.read(from.toLong(), to.toLong(), respond) { replyHandler(null, it) }
+                }
+            }
+
+            STOP_STEPS -> IosSteps.stop { respond(stepsStatusJs(it)) }
+
             else -> replyHandler(null, "Unknown message")
         }
     }

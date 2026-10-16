@@ -49,6 +49,7 @@ kotlin {
             implementation(libs.compose.uiTooling)
             implementation(libs.androidx.activity.compose)
             implementation(libs.androidx.webkit)
+            implementation(libs.health.connect)
         }
         commonMain.dependencies {
             implementation(libs.compose.runtime)

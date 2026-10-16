@@ -10,6 +10,11 @@
 	<!-- The camera opens for the workspace's Camera attachment item (FilePicker). -->
 	<key>NSCameraUsageDescription</key>
 	<string>Your workspace uses the camera to take photos and videos you attach.</string>
+	<!-- Step counts for the workspace (IosSteps): HealthKit, or Core Motion without it. -->
+	<key>NSHealthShareUsageDescription</key>
+	<string>Your workspace shows your step counts. They go only to your own Möbius server.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Your workspace shows your step counts. They go only to your own Möbius server.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Your workspace uses your location while you share it.</string>
 	<key>UIBackgroundModes</key>

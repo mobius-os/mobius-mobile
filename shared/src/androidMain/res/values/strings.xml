@@ -2,4 +2,11 @@
     <string name="location_channel_name">Location sharing</string>
     <string name="location_notification_title">Sharing your location</string>
     <string name="location_notification_text">With %1$s</string>
+    <string name="steps_channel_name">Step counting</string>
+    <string name="steps_notification_title">Counting your steps</string>
+    <string name="steps_notification_text">Turn this off in Möbius Settings</string>
+    <string name="steps_privacy_title">Your step data</string>
+    <string name="steps_privacy_what">When you turn on steps in Möbius Settings, this app reads your step counts: from Health Connect, or on phones without it, from the phone\'s step counter. It reads nothing else.</string>
+    <string name="steps_privacy_where">Your steps go only from this phone, through your Möbius page, to your own Möbius server, as hourly totals. The app makes no network calls of its own for them, and shares them with no one else.</string>
+    <string name="steps_privacy_control">Turn steps off in Möbius Settings to stop. You can also remove the app\'s access in Health Connect or in the phone\'s settings at any time.</string>
 </resources>

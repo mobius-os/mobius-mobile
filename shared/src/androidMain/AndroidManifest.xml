@@ -7,11 +7,57 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 
+    <!-- Step counts for the workspace page; see Steps.android.kt. Health Connect where the phone
+         has it, else the step counter sensor in StepsService. -->
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <queries>
+        <package android:name="com.google.android.apps.healthdata" />
+    </queries>
+
     <application>
         <service
             android:name="you.mobius.app.LocationService"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <service
+            android:name="you.mobius.app.StepsService"
+            android:exported="false"
+            android:foregroundServiceType="health" />
+
+        <receiver
+            android:name="you.mobius.app.StepsRestartReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- The privacy policy Health Connect links to: the rationale action on Android 13 and
+             lower, the alias on Android 14+. -->
+        <activity
+            android:name="you.mobius.app.StepsPrivacyActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
+        </activity>
+
+        <activity-alias
+            android:name="you.mobius.app.ViewPermissionUsageActivity"
+            android:exported="true"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE"
+            android:targetActivity="you.mobius.app.StepsPrivacyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Camera output for a page's file input; see FileChooser.android.kt. -->
         <provider
