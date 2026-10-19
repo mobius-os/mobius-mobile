@@ -12,16 +12,30 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebChromeClient.FileChooserParams
 import android.webkit.WebView
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import java.io.File
 
 internal typealias ShowFileChooser = (ValueCallback<Array<Uri>>, FileChooserParams) -> Unit
@@ -40,38 +54,91 @@ internal class FileChooserClient(private val show: ShowFileChooser) : WebChromeC
 
 /**
  * Opens the source a page's file input asks for: the page lists Camera, Photos and Files itself,
- * each as its own file input. The HTML `capture` attribute opens the camera, an input that takes
- * only images or videos opens the photo picker, and anything else opens the document picker.
+ * each as its own file input. The HTML `capture` attribute opens the camera, and an input that takes
+ * only images or videos opens the photo picker. Anything else shows the Add files screen first
+ * ([FileChooser.Screen]), which offers files uploaded before and opens the document picker.
  */
 @Composable
 internal fun rememberFileChooser(): FileChooser {
     val context = LocalContext.current
-    val pending = remember { PendingChoice() }
-    val launcher = rememberLauncherForActivityResult(StartActivityForResult()) { result ->
-        pending.finish(if (result.resultCode == Activity.RESULT_OK) result.data else null)
+    val store = rememberKeyValueStore()
+    val chooser = remember { FileChooser(context, RecentUploads(context, store)) }
+    chooser.launcher = rememberLauncherForActivityResult(StartActivityForResult()) { result ->
+        chooser.onResult(if (result.resultCode == Activity.RESULT_OK) result.data else null)
     }
-    return remember { FileChooser(context, launcher, pending) }
+    return chooser
 }
 
-internal class FileChooser(
-    private val context: Context,
-    private val launcher: ActivityResultLauncher<Intent>,
-    private val pending: PendingChoice,
-) {
+internal class FileChooser(private val context: Context, private val recentUploads: RecentUploads) {
+    lateinit var launcher: ActivityResultLauncher<Intent>
+    private val pending = PendingChoice()
+
+    /** The request the Add files screen is open for. */
+    private var screen by mutableStateOf<FileRequest?>(null)
+
     fun show(callback: ValueCallback<Array<Uri>>, params: FileChooserParams) {
         // WebView ignores every later file input until the callback is called, so always call it.
+        screen = null
         pending.finish(null)
         pending.callback = callback
         val request = FileRequest(params)
-        val intent = when (request.source(params.isCaptureEnabled)) {
-            FileSource.Camera -> captureIntent(context, request.video).also { pending.capture = it.second }.first
-            FileSource.Photos -> request.photosIntent(context)
-            FileSource.Files -> request.filesIntent()
+        when (request.source(params.isCaptureEnabled)) {
+            FileSource.Camera -> launch(
+                captureIntent(context, request.video).also {
+                    pending.capture = it.second
+                }.first,
+            )
+
+            FileSource.Photos -> launch(request.photosIntent(context))
+
+            FileSource.Files -> screen = request
         }
+    }
+
+    fun onResult(data: Intent?) {
+        if (screen == null) return pending.finish(data)
+        // Cancelling the document picker goes back to the Add files screen.
+        val uris = data?.let(::pickedUris) ?: return
+        screen = null
+        recentUploads.add(uris)
+        pending.finishWith(uris)
+    }
+
+    private fun launch(intent: Intent) {
         try {
             launcher.launch(intent)
         } catch (_: ActivityNotFoundException) {
-            pending.finish(null)
+            if (screen == null) pending.finish(null)
+        }
+    }
+
+    private fun close(files: List<RecentFile>?) {
+        screen = null
+        pending.finishWith(files?.map { it.id.toUri() }?.toTypedArray())
+        if (files != null) recentUploads.bump(files)
+    }
+
+    /** The Add files screen, over the web view, while a Files input is open; it slides up and back down. */
+    @Composable
+    fun Screen() {
+        AnimatedContent(
+            targetState = screen,
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { it } + fadeOut()) using null
+            },
+        ) { request ->
+            if (request == null) return@AnimatedContent
+            BackHandler { close(null) }
+            LaunchedEffect(request) { recentUploads.dropMissing() }
+            AddFilesScreen(
+                recent = recentUploads.files.filter { acceptsType(request.types, it.type) },
+                multiple = request.multiple,
+                thumbnail = recentUploads::thumbnail,
+                onUpload = { launch(request.filesIntent()) },
+                onAdd = { close(it) },
+                onClose = { close(null) },
+            )
         }
     }
 }
@@ -85,27 +152,30 @@ internal class PendingChoice {
     var capture: Capture? = null
 
     /** Hands the page what was picked or captured; `null` [data] means cancelled. */
-    fun finish(data: Intent?) {
+    fun finish(data: Intent?) = finishWith(data?.let { pickedUris(it) ?: captured() })
+
+    /** Hands the page [uris]; `null` means cancelled. */
+    fun finishWith(uris: Array<Uri>?) {
         val callback = callback ?: return
         this.callback = null
-        callback.onReceiveValue(data?.let { picked(it) ?: captured() })
+        callback.onReceiveValue(uris)
         capture = null
-    }
-
-    private fun picked(data: Intent): Array<Uri>? {
-        val clip = data.clipData
-        if (clip != null && clip.itemCount > 0) return Array(clip.itemCount) { clip.getItemAt(it).uri }
-        return data.data?.let { arrayOf(it) }
     }
 
     // Camera apps may return no data at all, so look at whether the output file was written.
     private fun captured(): Array<Uri>? = capture?.takeIf { it.file.length() > 0 }?.let { arrayOf(it.uri) }
 }
 
+private fun pickedUris(data: Intent): Array<Uri>? {
+    val clip = data.clipData
+    if (clip != null && clip.itemCount > 0) return Array(clip.itemCount) { clip.getItemAt(it).uri }
+    return data.data?.let { arrayOf(it) }
+}
+
 /** What a file input accepts, and which sources can provide it. */
 private class FileRequest(params: FileChooserParams) {
-    private val types = mimeTypes(params.acceptTypes)
-    private val multiple = params.mode == FileChooserParams.MODE_OPEN_MULTIPLE
+    val types = mimeTypes(params.acceptTypes)
+    val multiple = params.mode == FileChooserParams.MODE_OPEN_MULTIPLE
     private val images = types.isEmpty() || types.any { it.startsWith("image/") }
     private val videos = types.isEmpty() || types.any { it.startsWith("video/") }
 

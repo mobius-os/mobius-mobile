@@ -110,4 +110,37 @@ class SharedCommonTest {
         assertEquals(emptyList(), LocationBridge.pending.value)
         LocationBridge.stop()
     }
+
+    @Test
+    fun recentFilesSurviveSavingWithOddNames() {
+        val store = object : KeyValueStore {
+            val values = mutableMapOf<String, String>()
+            override fun getString(key: String) = values[key]
+            override fun putString(key: String, value: String) {
+                values[key] = value
+            }
+        }
+        store.saveRecentFiles(listOf(RecentFile("content://a", "tab\there\nnewline.pdf", "application/pdf")))
+        assertEquals(
+            listOf(RecentFile("content://a", "tab here newline.pdf", "application/pdf")),
+            store.loadRecentFiles(),
+        )
+    }
+
+    @Test
+    fun addRecentFilesPutsNewestFirstWithoutDuplicates() {
+        val a = RecentFile("a", "a", "text/plain")
+        val b = RecentFile("b", "b", "text/plain")
+        assertEquals(listOf(b, a), addRecentFiles(listOf(a, b), listOf(b)))
+        val many = List(MAX_RECENT_FILES + 5) { RecentFile("$it", "$it", "text/plain") }
+        assertEquals(MAX_RECENT_FILES, addRecentFiles(many, emptyList()).size)
+    }
+
+    @Test
+    fun acceptsTypeMatchesWildcards() {
+        assertTrue(acceptsType(emptyList(), "application/pdf"))
+        assertTrue(acceptsType(listOf("image/*"), "image/png"))
+        assertTrue(acceptsType(listOf("*/*"), "video/mp4"))
+        assertFalse(acceptsType(listOf("image/*", "application/pdf"), "video/mp4"))
+    }
 }

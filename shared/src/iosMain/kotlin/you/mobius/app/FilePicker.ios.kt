@@ -1,5 +1,7 @@
 package you.mobius.app
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.window.ComposeUIViewController
 import platform.Foundation.NSData
 import platform.Foundation.NSURL
 import platform.Foundation.base64EncodedStringWithOptions
@@ -19,6 +21,7 @@ import platform.UIKit.UIImagePickerControllerDelegateProtocol
 import platform.UIKit.UIImagePickerControllerMediaURL
 import platform.UIKit.UIImagePickerControllerOriginalImage
 import platform.UIKit.UIImagePickerControllerSourceType
+import platform.UIKit.UIModalPresentationFullScreen
 import platform.UIKit.UINavigationControllerDelegateProtocol
 import platform.UIKit.UIViewController
 import platform.UniformTypeIdentifiers.UTType
@@ -38,7 +41,8 @@ internal const val PICK_FILES = "pickFiles"
 /**
  * Opens the app's own pickers for the file inputs of pages from [origin], instead of WebKit's
  * Take Photo / Photo Library / Choose File menu: the page lists Camera, Photos and Files itself,
- * each as its own file input. Clicks on file inputs are cancelled and sent to the app as
+ * each as its own file input. Files shows the Add files screen first, which opens the document
+ * picker from Upload files. Clicks on file inputs are cancelled and sent to the app as
  * [PICK_FILES]; the picked files go into the input, which then fires `input` and `change` like
  * any file input, or `cancel` if nothing was picked.
  *
@@ -114,7 +118,7 @@ internal class FileRequest(accept: String, private val multiple: Boolean, privat
         val (controller, delegate) = when {
             camera -> cameraPicker(done)
             media || (capture && (images || videos)) -> photoPicker(done)
-            else -> documentPicker(done)
+            else -> addFilesScreen(presenter, done)
         }
         presenter.presentViewController(controller, animated = true, completion = null)
         return delegate
@@ -151,6 +155,50 @@ internal class FileRequest(accept: String, private val multiple: Boolean, privat
         return picker to delegate
     }
 
+    /**
+     * The Add files screen, offering the files uploaded before; Upload files opens the document
+     * picker over it, and cancelling that goes back to the screen.
+     */
+    private fun addFilesScreen(
+        presenter: UIViewController,
+        done: (List<PickedFile>?) -> Unit,
+    ): Pair<UIViewController, NSObject> {
+        // Keeps the document picker's delegate, which UIKit holds only weakly.
+        val delegates = AddFilesDelegates()
+        lateinit var screen: UIViewController
+        val finish = { files: List<PickedFile>? ->
+            presenter.dismissViewControllerAnimated(true, completion = null)
+            done(files)
+        }
+        val upload = {
+            val (picker, delegate) = documentPicker { files ->
+                if (files != null) {
+                    RecentUploads.add(files)
+                    finish(files)
+                }
+            }
+            delegates.documents = delegate
+            screen.presentViewController(picker, animated = true, completion = null)
+        }
+        screen = ComposeUIViewController {
+            LaunchedEffect(Unit) { RecentUploads.dropMissing() }
+            AddFilesScreen(
+                recent = RecentUploads.files.filter(::accepts),
+                multiple = multiple,
+                thumbnail = RecentUploads::thumbnail,
+                onUpload = upload,
+                onAdd = { finish(RecentUploads.read(it)) },
+                onClose = { finish(null) },
+            )
+        }.apply { modalPresentationStyle = UIModalPresentationFullScreen }
+        return screen to delegates
+    }
+
+    private fun accepts(file: RecentFile): Boolean {
+        val type = UTType.typeWithMIMEType(file.type) ?: return types.isEmpty()
+        return types.isEmpty() || types.any { type.conformsToType(it) }
+    }
+
     private fun documentPicker(done: (List<PickedFile>?) -> Unit): Pair<UIViewController, NSObject> {
         val delegate = DocumentsDelegate(done)
         val picker = UIDocumentPickerViewController(
@@ -164,6 +212,10 @@ internal class FileRequest(accept: String, private val multiple: Boolean, privat
         }
         return picker to delegate
     }
+}
+
+private class AddFilesDelegates : NSObject() {
+    var documents: NSObject? = null
 }
 
 private val CAMERA = UIImagePickerControllerSourceType.UIImagePickerControllerSourceTypeCamera
