@@ -6,7 +6,7 @@ import platform.Foundation.NSUserDefaults
 @Composable
 actual fun rememberKeyValueStore(): KeyValueStore = UserDefaultsStore
 
-private object UserDefaultsStore : KeyValueStore {
+internal object UserDefaultsStore : KeyValueStore {
     private val defaults = NSUserDefaults.standardUserDefaults
 
     override fun getString(key: String): String? = defaults.stringForKey(key)

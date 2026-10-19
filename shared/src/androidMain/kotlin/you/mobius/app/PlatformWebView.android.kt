@@ -11,8 +11,10 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
@@ -113,40 +115,43 @@ actual fun PlatformWebView(url: String, onLoaded: () -> Unit, onExit: () -> Unit
         if (view != null && view.canGoBackWithinSite()) view.goBack() else onExit()
     }
 
-    AndroidView(
-        modifier = modifier,
-        factory = { context ->
-            WebView(context).apply {
-                // Compose gives AndroidView children WRAP_CONTENT, which makes Chromium report 0 for
-                // CSS viewport units (vh/dvh). The web view always fills its Compose slot, so match it.
-                layoutParams =
-                    ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                // Match the app background so no white flash shows before the page paints.
-                setBackgroundColor(android.graphics.Color.BLACK)
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.mediaPlaybackRequiresUserGesture = false
-                // Sign-in hops between the workspace, its identity provider and Google.
-                val cookies = CookieManager.getInstance()
-                cookies.setAcceptCookie(true)
-                cookies.setAcceptThirdPartyCookies(this, true)
-                webViewClient = LoadReportingClient { currentOnLoaded() }
-                webChromeClient = FileChooserClient(fileChooser::show)
-                if (origin !=
-                    null
-                ) {
-                    installNativeBridge(origin) { options, done -> currentRequestLocationStart(options, done) }
+    Box(Modifier.fillMaxSize()) {
+        AndroidView(
+            modifier = modifier,
+            factory = { context ->
+                WebView(context).apply {
+                    // Compose gives AndroidView children WRAP_CONTENT, which makes Chromium report 0 for
+                    // CSS viewport units (vh/dvh). The web view always fills its Compose slot, so match it.
+                    layoutParams =
+                        ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    // Match the app background so no white flash shows before the page paints.
+                    setBackgroundColor(android.graphics.Color.BLACK)
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    // Sign-in hops between the workspace, its identity provider and Google.
+                    val cookies = CookieManager.getInstance()
+                    cookies.setAcceptCookie(true)
+                    cookies.setAcceptThirdPartyCookies(this, true)
+                    webViewClient = LoadReportingClient { currentOnLoaded() }
+                    webChromeClient = FileChooserClient(fileChooser::show)
+                    if (origin !=
+                        null
+                    ) {
+                        installNativeBridge(origin) { options, done -> currentRequestLocationStart(options, done) }
+                    }
+                    loadUrl(url)
+                    webView = this
                 }
-                loadUrl(url)
-                webView = this
-            }
-        },
-        onRelease = { view ->
-            CookieManager.getInstance().flush()
-            webView = null
-            view.destroy()
-        },
-    )
+            },
+            onRelease = { view ->
+                CookieManager.getInstance().flush()
+                webView = null
+                view.destroy()
+            },
+        )
+        fileChooser.Screen()
+    }
 }
 
 /** Sends a message type to the app and resolves with its reply. */
