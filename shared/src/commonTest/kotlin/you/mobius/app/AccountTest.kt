@@ -1,0 +1,256 @@
+package you.mobius.app
+
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.respondError
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.Url
+import io.ktor.http.headersOf
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
+
+class AccountTest {
+    private class MemoryStore : KeyValueStore {
+        val values = mutableMapOf<String, String>()
+        override fun getString(key: String) = values[key]
+        override fun putString(key: String, value: String) {
+            values[key] = value
+        }
+    }
+
+    private class MemoryTokenStore(var token: String? = null) : TokenStore {
+        override fun load() = token
+        override fun save(token: String) {
+            this.token = token
+        }
+        override fun clear() {
+            token = null
+        }
+    }
+
+    private val device = DeviceInfo("Test phone", "android")
+
+    // PKCE and state
+
+    @Test
+    fun codeChallengeMatchesRfc7636Example() {
+        assertEquals(
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+            codeChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+        )
+    }
+
+    @Test
+    fun pkceRequestHasValidRandomVerifierAndState() {
+        val first = PkceRequest.create()
+        val second = PkceRequest.create()
+        assertTrue(isValidVerifier(first.verifier), first.verifier.length.toString())
+        assertEquals(codeChallenge(first.verifier), first.challenge)
+        assertTrue(first.state.length >= 32)
+        assertTrue(first.state.all { it.isLetterOrDigit() || it == '-' || it == '_' })
+        assertNotEquals(first.verifier, second.verifier)
+        assertNotEquals(first.state, second.state)
+    }
+
+    @Test
+    fun isValidVerifierChecksLengthAndCharacters() {
+        assertTrue(isValidVerifier("a".repeat(43)))
+        assertTrue(isValidVerifier("A-._~z9".repeat(18) + "ab"))
+        assertFalse(isValidVerifier("a".repeat(42)))
+        assertFalse(isValidVerifier("a".repeat(129)))
+        assertFalse(isValidVerifier("a".repeat(42) + "+"))
+    }
+
+    @Test
+    fun secureRandomBytesDiffer() {
+        assertEquals(32, secureRandomBytes(32).size)
+        assertFalse(secureRandomBytes(32).contentEquals(secureRandomBytes(32)))
+    }
+
+    // Redirect parsing
+
+    @Test
+    fun parseAuthRedirectReturnsCode() {
+        val redirect = parseAuthRedirect("you.mobius.app://auth/callback?code=abc%2B1&state=s1", "s1")
+        assertEquals("abc+1", assertIs<AuthRedirect.Code>(redirect).code)
+    }
+
+    @Test
+    fun parseAuthRedirectReturnsError() {
+        val redirect = parseAuthRedirect("you.mobius.app://auth/callback?error=access_denied&state=s1", "s1")
+        assertEquals("access_denied", assertIs<AuthRedirect.Error>(redirect).error)
+    }
+
+    @Test
+    fun parseAuthRedirectRejectsWrongOrMissingState() {
+        assertEquals(AuthRedirect.StateMismatch, parseAuthRedirect("$AUTH_REDIRECT_URI?code=abc&state=other", "s1"))
+        assertEquals(AuthRedirect.StateMismatch, parseAuthRedirect("$AUTH_REDIRECT_URI?code=abc", "s1"))
+        // A wrong state wins over an error, which could be forged too.
+        assertEquals(
+            AuthRedirect.StateMismatch,
+            parseAuthRedirect("$AUTH_REDIRECT_URI?error=access_denied&state=x", "s1"),
+        )
+    }
+
+    @Test
+    fun parseAuthRedirectRejectsMissingCode() {
+        assertEquals(AuthRedirect.MissingCode, parseAuthRedirect("$AUTH_REDIRECT_URI?state=s1", "s1"))
+        assertEquals(AuthRedirect.MissingCode, parseAuthRedirect("$AUTH_REDIRECT_URI?code=&state=s1", "s1"))
+    }
+
+    @Test
+    fun parseAuthRedirectRejectsOtherAddresses() {
+        assertEquals(AuthRedirect.NotCallback, parseAuthRedirect("you.mobius.app://other?code=a&state=s1", "s1"))
+        assertEquals(AuthRedirect.NotCallback, parseAuthRedirect("https://evil.example/callback?code=a&state=s1", "s1"))
+    }
+
+    // Sign-in
+
+    @Test
+    fun authorizeUrlHasPkceParameters() {
+        val url = Url(HttpMobiusAccountService("https://mobius.you/").authorizeUrl("challenge", "state1"))
+        assertEquals("/app/v1/authorize", url.encodedPath)
+        assertEquals("code", url.parameters["response_type"])
+        assertEquals(MOBIUS_CLIENT_ID, url.parameters["client_id"])
+        assertEquals(AUTH_REDIRECT_URI, url.parameters["redirect_uri"])
+        assertEquals("challenge", url.parameters["code_challenge"])
+        assertEquals("S256", url.parameters["code_challenge_method"])
+        assertEquals("state1", url.parameters["state"])
+    }
+
+    @Test
+    fun signInWithFakeServerStoresTokenAndProfile() = runTest {
+        val tokens = MemoryTokenStore()
+        val store = MemoryStore()
+        val account = Account(FakeMobiusAccountService({ FakeServerConfig() }, latencyMillis = 0), tokens, store)
+        val sheet = FakeAuthSheet()
+        val result = coroutineScope {
+            val signIn = async { account.signIn(sheet, device) }
+            yield()
+            sheet.request!!.complete(FakeAuthAnswer.Approve)
+            signIn.await()
+        }
+        assertEquals(SignInResult.Success, result)
+        assertEquals("fake-token", tokens.token)
+        assertEquals("test@example.com", assertIs<AccountState.SignedIn>(account.state.value).profile.email)
+    }
+
+    @Test
+    fun signInEndsCancelledDeniedOrFailedWithoutToken() = runTest {
+        val answers = mapOf<AuthSheet, (SignInResult) -> Unit>(
+            AuthSheet { null } to { assertEquals(SignInResult.Cancelled, it) },
+            AuthSheet { "$AUTH_REDIRECT_URI?code=x&state=forged" } to { assertIs<SignInResult.Failed>(it) },
+            AuthSheet { throw AuthSheetException("No browser") } to { assertIs<SignInResult.Failed>(it) },
+        )
+        answers.forEach { (sheet, check) ->
+            val tokens = MemoryTokenStore()
+            val account = Account(FakeMobiusAccountService({ FakeServerConfig() }, 0), tokens, MemoryStore())
+            check(account.signIn(sheet, device))
+            assertNull(tokens.token)
+            assertIs<AccountState.SignedOut>(account.state.value)
+        }
+    }
+
+    @Test
+    fun signInNetworkErrorGivesMessage() = runTest {
+        val service = FakeMobiusAccountService({ FakeServerConfig(failure = FakeFailure.SignInNetwork) }, 0)
+        val account = Account(service, MemoryTokenStore(), MemoryStore())
+        val sheet = AuthSheet { url -> "$AUTH_REDIRECT_URI?code=fake-code&state=${Url(url).parameters["state"]}" }
+        val result = assertIs<SignInResult.Failed>(account.signIn(sheet, device))
+        assertTrue("connection" in result.message)
+    }
+
+    // Workspaces and 401
+
+    private fun httpService(status: HttpStatusCode, body: String = "") = HttpMobiusAccountService(
+        client = HttpClient(
+            MockEngine { request ->
+                assertEquals("Bearer saved-token", request.headers[HttpHeaders.Authorization])
+                if (status.value == 200) {
+                    respond(body, status, headersOf(HttpHeaders.ContentType, "application/json"))
+                } else {
+                    respondError(status, body)
+                }
+            },
+        ),
+    )
+
+    @Test
+    fun workspacesAreParsed() = runTest {
+        val body = """{"workspaces":[{"id":"mob_1","name":"Acme","url":"https://acme.example","status":"stopped",""" +
+            """"extra":1}]}"""
+        val store = MemoryStore()
+        val account = Account(httpService(HttpStatusCode.OK, body), MemoryTokenStore("saved-token"), store)
+        val result = assertIs<WorkspacesResult.Loaded>(account.loadWorkspaces())
+        assertEquals(listOf(Workspace("mob_1", "Acme", "https://acme.example", "stopped")), result.workspaces)
+        assertEquals(listOf("https://acme.example"), account.workspaceUrls)
+    }
+
+    @Test
+    fun unauthorizedDeletesTokenAndSignsOutWithMessage() = runTest {
+        val tokens = MemoryTokenStore("saved-token")
+        val store = MemoryStore().apply {
+            putString("account_email", "a@example.com")
+            putString("account_workspace_urls", "https://acme.example")
+        }
+        val account = Account(httpService(HttpStatusCode.Unauthorized), tokens, store)
+        assertIs<AccountState.SignedIn>(account.state.value)
+
+        assertEquals(WorkspacesResult.SignedOut, account.loadWorkspaces())
+        assertNull(tokens.token)
+        assertEquals(AccountState.SignedOut(SIGNED_OUT_MESSAGE), account.state.value)
+        assertEquals(emptyList(), account.workspaceUrls)
+        assertEquals("", store.getString("account_email"))
+        // Next launch starts signed out.
+        assertEquals(AccountState.SignedOut(), Account(httpService(HttpStatusCode.OK), tokens, store).state.value)
+    }
+
+    @Test
+    fun serverErrorKeepsSessionAndUsesServerMessage() = runTest {
+        val tokens = MemoryTokenStore("saved-token")
+        val body = """{"error":"unavailable","message":"Down for maintenance."}"""
+        val account = Account(httpService(HttpStatusCode.ServiceUnavailable, body), tokens, MemoryStore())
+        assertEquals(WorkspacesResult.Failed("Down for maintenance."), account.loadWorkspaces())
+        assertEquals("saved-token", tokens.token)
+    }
+
+    @Test
+    fun signOutDeletesTokenEvenWhenRevokeFails() = runTest {
+        val tokens = MemoryTokenStore("saved-token")
+        val service = HttpMobiusAccountService(client = HttpClient(MockEngine { error("offline") }))
+        val account = Account(service, tokens, MemoryStore())
+        account.signOut()
+        assertNull(tokens.token)
+        assertEquals(AccountState.SignedOut(), account.state.value)
+    }
+
+    // Notification URL allowlist
+
+    @Test
+    fun notificationsOpenOnlyRecentOrAccountWorkspaces() {
+        val recent = listOf("https://typed.example.com")
+        val account = listOf("https://acme.mobius.you")
+        assertEquals(
+            "https://typed.example.com",
+            notificationWorkspace("https://typed.example.com/chat/1", recent, account),
+        )
+        assertEquals(
+            "https://acme.mobius.you",
+            notificationWorkspace("https://ACME.mobius.you/x", recent, account),
+        )
+        assertNull(notificationWorkspace("https://evil.example.com/", recent, account))
+        assertNull(notificationWorkspace("javascript:alert(1)", recent, account))
+        assertNull(notificationWorkspace("https://acme.mobius.you/x", recent, emptyList()))
+    }
+}
