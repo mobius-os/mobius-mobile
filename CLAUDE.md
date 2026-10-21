@@ -16,7 +16,12 @@ Kotlin Multiplatform + Compose Multiplatform app targeting Android and iOS (no d
 
 - Format check / auto-fix (ktlint via Spotless, all Kotlin incl. `iosMain` and `.gradle.kts`): `./gradlew spotlessCheck` / `./gradlew spotlessApply`. Rules live in `.editorconfig`; the trailing-comma settings are also passed in the root `build.gradle.kts` because ktlint ignores them from `.editorconfig` under Spotless.
 - Android Lint (`androidApp` + `:shared` via `checkDependencies`): `./gradlew :androidApp:lint` → `androidApp/build/reports/lint-results-debug.html`. Lint can't see `iosMain`.
-- Everything (formatting, lint, tests): `./gradlew check`
+- Everything (formatting, lint, tests, store listing check): `./gradlew check`
+
+## Store listing
+
+- Text lives in `fastlane/metadata/android/en-US/` and `fastlane/metadata/ios/en-US/` (fastlane `supply`/`deliver` layout, not uploaded yet). `./gradlew verifyStoreListing` checks that each file exists and is within the store's limit (part of `check`).
+- Screenshots: `./gradlew :shared:storeScreenshots` renders the native screens with Roborazzi/Robolectric (`shared/src/androidHostTest/.../StoreScreenshots.kt`, framed by `StoreFrame.kt`) and writes them into `fastlane/metadata/android/en-US/images/` (1080×1920 + 1024×500 feature graphic) and `fastlane/screenshots/ios/en-US/` (1290×2796). To add one, add a `StoreShot` to `Shots`. The web content (WebContainer) can't be rendered this way.
 
 ## Architecture
 

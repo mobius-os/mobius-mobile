@@ -7,6 +7,7 @@ plugins {
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.kotlinSerialization)
     alias(libs.plugins.androidLint)
+    alias(libs.plugins.roborazzi)
 }
 
 kotlin {
@@ -66,6 +67,13 @@ kotlin {
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
         }
+        getByName("androidHostTest").dependencies {
+            implementation(libs.junit)
+            implementation(libs.robolectric)
+            implementation(libs.roborazzi)
+            implementation(libs.roborazzi.compose)
+            implementation(libs.compose.uiTestJunit4)
+        }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.test)
@@ -76,4 +84,38 @@ kotlin {
 
 dependencies {
     androidRuntimeClasspath(libs.compose.uiTooling)
+}
+
+// Store screenshots (StoreScreenshots.kt) are recorded into the build folder and then copied to the
+// fastlane folders, where Play and App Store uploads expect them.
+roborazzi {
+    outputDir.set(layout.buildDirectory.dir("store-screenshots"))
+}
+
+tasks.register<Sync>("storeScreenshots") {
+    group = "store"
+    description = "Records the store screenshots and copies them to the fastlane folders."
+    dependsOn("recordRoborazziAndroidHostTest")
+    val recorded = layout.buildDirectory.dir("store-screenshots")
+    val fastlane = rootProject.layout.projectDirectory.dir("fastlane")
+    from(recorded)
+    into(fastlane)
+    eachFile {
+        val (store, name) = file.name.removeSuffix(".png").split("_", limit = 2)
+        path = when (store) {
+            "android" -> if (name == "featureGraphic") {
+                "metadata/android/en-US/images/featureGraphic.png"
+            } else {
+                "metadata/android/en-US/images/phoneScreenshots/$name.png"
+            }
+
+            else -> "screenshots/ios/en-US/$name.png"
+        }
+    }
+    includeEmptyDirs = false
+    // Sync would delete the hand-written listing text, so only the image folders are its own.
+    preserve {
+        include("**")
+        exclude("metadata/android/en-US/images/**", "screenshots/**")
+    }
 }

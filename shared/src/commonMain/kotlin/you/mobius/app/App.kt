@@ -43,13 +43,7 @@ internal val ControlShape = RoundedCornerShape(12.dp)
 @Composable
 @Preview
 fun App() {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Accent,
-            background = Color.Black,
-            surface = Color.Black,
-        ),
-    ) {
+    MobiusTheme {
         val store = rememberKeyValueStore()
 
         val tokenStore = rememberTokenStore()
@@ -134,8 +128,21 @@ fun App() {
     }
 }
 
+/** The app's colors; also used by the store screenshots, so they match the app. */
 @Composable
-private fun StartScreen(signIn: @Composable () -> Unit) {
+internal fun MobiusTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Accent,
+            background = Color.Black,
+            surface = Color.Black,
+        ),
+        content = content,
+    )
+}
+
+@Composable
+internal fun StartScreen(signIn: @Composable () -> Unit) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()

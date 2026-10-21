@@ -258,7 +258,7 @@ private fun AccountMenu(profile: AccountProfile, onSignOut: () -> Unit) {
     }
 }
 
-private val Lavender = Color(0xFFB7A6FF)
+internal val Lavender = Color(0xFFB7A6FF)
 
 /** What Möbius is, at the top of the start screen. */
 @Composable
