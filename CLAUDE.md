@@ -22,8 +22,8 @@ Kotlin Multiplatform + Compose Multiplatform app targeting Android and iOS (no d
 
 Three modules/projects:
 
-- `:shared` — Kotlin Multiplatform library (`com.android.kotlin.multiplatform.library` plugin, AGP 9). Holds all UI (Compose) and logic. Source sets: `commonMain` (`App.kt` root composable, `Platform` expect declaration, `Greeting`), `androidMain` / `iosMain` (`Platform.*.kt` actuals; `iosMain/MainViewController.kt` exposes the Compose UI to iOS), plus `commonTest`, `androidHostTest`, `iosTest`. Compose resources live in `commonMain/composeResources`. Android config uses the `android { }` block inside `kotlin { }` (new KMP-library DSL), not a top-level `android` block.
+- `:shared` — Kotlin Multiplatform library (`com.android.kotlin.multiplatform.library` plugin, AGP 9). Holds all UI (Compose) and logic. Source sets: `commonMain` (`App.kt` root composable, screens, account/sign-in logic), `androidMain` / `iosMain` (`*.android.kt` / `*.ios.kt` actuals; `iosMain/MainViewController.kt` exposes the Compose UI to iOS), plus `commonTest` (run on both platforms by the test tasks). Android config uses the `android { }` block inside `kotlin { }` (new KMP-library DSL), not a top-level `android` block.
 - `:androidApp` — thin Android application; `MainActivity` hosts the shared `App()`. Only this module uses `com.android.application`.
 - `iosApp/` — Xcode project (SwiftUI entry `iOSApp.swift`/`ContentView.swift`) embedding the shared Compose UI via `MainViewController`. Not part of the Gradle build.
 
-New cross-platform code goes in `shared/src/commonMain`; use `expect`/`actual` (as with `Platform`) for platform-specific APIs. Targets are `iosArm64` and `iosSimulatorArm64` only (no x64 simulator).
+New cross-platform code goes in `shared/src/commonMain`; use `expect`/`actual` (as with `SystemBackHandler` in `Platform.kt` or `rememberAuthSheet` in `Account.kt`) for platform-specific APIs. Targets are `iosArm64` and `iosSimulatorArm64` only (no x64 simulator).

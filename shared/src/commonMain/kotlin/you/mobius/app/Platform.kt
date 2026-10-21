@@ -1,7 +1,7 @@
 package you.mobius.app
 
-interface Platform {
-    val name: String
-}
+import androidx.compose.runtime.Composable
 
-expect fun getPlatform(): Platform
+/** Handles the system Back while in composition. iOS has no system Back, so there it does nothing. */
+@Composable
+internal expect fun SystemBackHandler(onBack: () -> Unit)

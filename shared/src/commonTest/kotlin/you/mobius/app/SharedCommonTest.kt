@@ -13,36 +13,6 @@ class SharedCommonTest {
     }
 
     @Test
-    fun normalizeUrlAddsHttpsWhenSchemeMissing() {
-        assertEquals("https://example.com", normalizeUrl("  example.com "))
-        assertEquals("http://x", normalizeUrl("http://x"))
-    }
-
-    @Test
-    fun isValidUrlAcceptsWebUrls() {
-        listOf("example.com", "https://app.example.io/path?x=1", "http://localhost:3000", "192.168.1.10:8080")
-            .forEach { assertTrue(isValidUrl(it), it) }
-    }
-
-    @Test
-    fun isValidUrlRejectsInvalidInput() {
-        listOf("", "hello", "ftp://x.com", "exa mple.com", "999.1.1.1", "https://")
-            .forEach { assertFalse(isValidUrl(it), it) }
-    }
-
-    @Test
-    fun addRecentWorkspaceMovesUrlToFrontWithoutDuplicates() {
-        assertEquals(listOf("b", "a", "c"), addRecentWorkspace(listOf("a", "b", "c"), "b"))
-        assertEquals(listOf("d", "a"), addRecentWorkspace(listOf("a"), "d"))
-    }
-
-    @Test
-    fun addRecentWorkspaceKeepsAtMostTen() {
-        val urls = (1..10).map { "u$it" }
-        assertEquals(listOf("new") + urls.take(9), addRecentWorkspace(urls, "new"))
-    }
-
-    @Test
     fun displayUrlHidesSchemeAndTrailingSlash() {
         assertEquals("app.example.com/team", displayUrl("https://app.example.com/team/"))
     }

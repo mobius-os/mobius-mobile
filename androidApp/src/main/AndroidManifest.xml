@@ -11,7 +11,8 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Mobius">
-        <!-- singleTask: a tapped notification reaches the running activity through onNewIntent. -->
+        <!-- singleTask: a tapped notification and the sign-in redirect reach the running activity
+             through onNewIntent. -->
         <activity
             android:exported="true"
             android:launchMode="singleTask"
@@ -20,6 +21,18 @@
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- The redirect at the end of "Sign in with Möbius" (AuthRedirects). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:host="auth"
+                    android:path="/callback"
+                    android:scheme="you.mobius.app" />
             </intent-filter>
         </activity>
 

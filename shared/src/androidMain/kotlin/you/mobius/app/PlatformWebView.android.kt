@@ -3,9 +3,6 @@ package you.mobius.app
 import android.annotation.SuppressLint
 import android.view.ViewGroup
 import android.webkit.CookieManager
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -49,9 +46,8 @@ private const val PLATFORM = "android"
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-actual fun PlatformWebView(url: String, onLoaded: () -> Unit, onExit: () -> Unit, modifier: Modifier) {
+actual fun PlatformWebView(url: String, onExit: () -> Unit, modifier: Modifier) {
     var webView by remember { mutableStateOf<WebView?>(null) }
-    val currentOnLoaded by rememberUpdatedState(onLoaded)
     val origin = originOf(url)
 
     val context = LocalContext.current
@@ -133,7 +129,7 @@ actual fun PlatformWebView(url: String, onLoaded: () -> Unit, onExit: () -> Unit
                     val cookies = CookieManager.getInstance()
                     cookies.setAcceptCookie(true)
                     cookies.setAcceptThirdPartyCookies(this, true)
-                    webViewClient = LoadReportingClient { currentOnLoaded() }
+                    webViewClient = CookieFlushingClient()
                     webChromeClient = FileChooserClient(fileChooser::show)
                     if (origin !=
                         null
@@ -225,25 +221,11 @@ private fun WebView.canGoBackWithinSite(): Boolean {
     return isSameSite(previous, url ?: return false)
 }
 
-private class LoadReportingClient(private val onLoaded: () -> Unit) : WebViewClient() {
-    private var failed = false
-    private var reported = false
-
-    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-        if (request.isForMainFrame) failed = true
-    }
-
-    override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
-        if (request.isForMainFrame) failed = true
-    }
-
+/** Keeps navigation inside the web view, and saves cookies once each page has loaded. */
+private class CookieFlushingClient : WebViewClient() {
     override fun onPageFinished(view: WebView, url: String?) {
         // Save sign-in cookies to disk now rather than on Android's periodic timer,
         // so they survive the app being closed right after logging in.
         CookieManager.getInstance().flush()
-        if (!failed && !reported) {
-            reported = true
-            onLoaded()
-        }
     }
 }

@@ -32,8 +32,8 @@ class MainActivity : ComponentActivity() {
 
         createNotificationChannel(this)
         PushBridge.registrationHandler = pushRegistrationHandler
-        // On recreation (e.g. rotation) the notification was already handled.
-        if (savedInstanceState == null) openFromNotification(intent)
+        // On recreation (e.g. rotation) the notification or sign-in redirect was already handled.
+        if (savedInstanceState == null) handleIntent(intent)
 
         setContent {
             App()
@@ -42,7 +42,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        openFromNotification(intent)
+        handleIntent(intent)
     }
 
     override fun onDestroy() {
@@ -51,7 +51,8 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun openFromNotification(intent: Intent) {
+    private fun handleIntent(intent: Intent) {
+        if (AuthRedirects.handle(intent)) return
         intent.getStringExtra(EXTRA_URL)?.let(PushBridge::openFromNotification)
     }
 
