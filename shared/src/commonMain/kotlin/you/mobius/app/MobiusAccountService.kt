@@ -1,6 +1,7 @@
 package you.mobius.app
 
 import io.ktor.client.HttpClient
+import io.ktor.client.HttpClientConfig
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
@@ -20,7 +21,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
-const val MOBIUS_BASE_URL = "https://mobius.you"
+// www: the bare domain 301s to it, and a redirected POST can come back as a GET.
+const val MOBIUS_BASE_URL = "https://www.mobius.you"
 const val MOBIUS_CLIENT_ID = "mobius-mobile"
 
 @Serializable
@@ -50,8 +52,11 @@ sealed class AccountException(message: String, cause: Throwable? = null) : Excep
 
 /** The mobius.you account API used to sign in from the app; see [HttpMobiusAccountService]. */
 interface MobiusAccountService {
-    /** The page to open in the auth sheet; it redirects to [AUTH_REDIRECT_URI]. */
-    fun authorizeUrl(codeChallenge: String, state: String): String
+    /**
+     * The page to open in the auth sheet; it redirects to [AUTH_REDIRECT_URI]. With [forceLogin] it shows the
+     * login page even when the browser is already signed in to mobius.you, so another account can be used.
+     */
+    fun authorizeUrl(codeChallenge: String, state: String, forceLogin: Boolean = false): String
 
     suspend fun exchange(code: String, codeVerifier: String, device: DeviceInfo): AccountSession
 
@@ -69,22 +74,29 @@ private val AccountJson = Json {
 
 private const val REQUEST_TIMEOUT_MILLIS = 30_000L
 
+/** A redirect on these calls means the wrong host, so it fails as `http_3xx` instead of being followed. */
+internal fun HttpClientConfig<*>.accountClientDefaults() {
+    followRedirects = false
+    install(HttpTimeout) { requestTimeoutMillis = REQUEST_TIMEOUT_MILLIS }
+}
+
 class HttpMobiusAccountService(
     baseUrl: String = MOBIUS_BASE_URL,
-    private val client: HttpClient =
-        HttpClient { install(HttpTimeout) { requestTimeoutMillis = REQUEST_TIMEOUT_MILLIS } },
+    private val client: HttpClient = HttpClient { accountClientDefaults() },
 ) : MobiusAccountService {
     private val baseUrl = baseUrl.trimEnd('/')
 
-    override fun authorizeUrl(codeChallenge: String, state: String): String = URLBuilder(baseUrl).apply {
-        appendPathSegments("app", "v1", "authorize")
-        parameters.append("response_type", "code")
-        parameters.append("client_id", MOBIUS_CLIENT_ID)
-        parameters.append("redirect_uri", AUTH_REDIRECT_URI)
-        parameters.append("code_challenge", codeChallenge)
-        parameters.append("code_challenge_method", "S256")
-        parameters.append("state", state)
-    }.buildString()
+    override fun authorizeUrl(codeChallenge: String, state: String, forceLogin: Boolean): String =
+        URLBuilder(baseUrl).apply {
+            appendPathSegments("app", "v1", "authorize")
+            parameters.append("response_type", "code")
+            parameters.append("client_id", MOBIUS_CLIENT_ID)
+            parameters.append("redirect_uri", AUTH_REDIRECT_URI)
+            parameters.append("code_challenge", codeChallenge)
+            parameters.append("code_challenge_method", "S256")
+            parameters.append("state", state)
+            if (forceLogin) parameters.append("prompt", "login")
+        }.buildString()
 
     override suspend fun exchange(code: String, codeVerifier: String, device: DeviceInfo): AccountSession {
         val body = TokenRequest(code = code, codeVerifier = codeVerifier, device = device)

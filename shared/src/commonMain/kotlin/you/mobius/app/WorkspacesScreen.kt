@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonDefaults.buttonColors
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -45,8 +46,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import you.mobius.app.Lavender
 
 private const val MOBIUS_WEBSITE = "https://mobius.you"
 private val DimText = Color.White.copy(alpha = 0.6f)
@@ -58,7 +61,6 @@ internal fun WorkspacesScreen(
     loadWorkspaces: suspend () -> WorkspacesResult,
     onOpen: (String) -> Unit,
     onSignOut: () -> Unit,
-    onDeveloperSettings: (() -> Unit)?,
 ) {
     var result by remember { mutableStateOf<WorkspacesResult?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -74,37 +76,54 @@ internal fun WorkspacesScreen(
             .safeContentPadding()
             .padding(horizontal = 24.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Your workspaces",
-                color = Color.White,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f),
-            )
-            AccountMenu(profile, onSignOut, onDeveloperSettings)
-        }
-        when (val current = result) {
-            null, WorkspacesResult.SignedOut -> Centered { CircularProgressIndicator(color = Accent) }
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(0.dp, 16.dp, 0.dp, 0.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Your Möbius",
+                    color = Color.White,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
 
-            is WorkspacesResult.Failed -> Centered {
-                Text(current.message, color = Color.White, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(16.dp))
-                PrimaryButton("Try again") { attempt++ }
+                AccountMenu(profile, onSignOut)
             }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(0.dp, 0.dp, 0.dp, 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Open existing workspaces",
+                    color = Color.Gray,
+                    fontSize = 14.sp,
+                )
+            }
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            when (val current = result) {
+                null, WorkspacesResult.SignedOut -> item { Centered { CircularProgressIndicator(color = Accent) } }
 
-            is WorkspacesResult.Loaded -> if (current.workspaces.isEmpty()) {
-                val uriHandler = LocalUriHandler.current
-                Centered {
-                    Text("No workspaces yet", color = Color.White, fontSize = 18.sp)
-                    Spacer(Modifier.height(16.dp))
-                    PrimaryButton("Open mobius.you") { uriHandler.openUri(MOBIUS_WEBSITE) }
+                is WorkspacesResult.Failed -> item {
+                    Centered {
+                        Text(current.message, color = Color.White, textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(16.dp))
+                        PrimaryButton("Try again") { attempt++ }
+                    }
                 }
-            } else {
-                LazyColumn(Modifier.fillMaxSize()) {
+
+                is WorkspacesResult.Loaded -> if (current.workspaces.isEmpty()) {
+                    item {
+                        val uriHandler = LocalUriHandler.current
+                        Centered {
+                            Text("No workspaces yet", color = Color.White, fontSize = 18.sp)
+                            Spacer(Modifier.height(16.dp))
+                            PrimaryButton("Open mobius.you") { uriHandler.openUri(MOBIUS_WEBSITE) }
+                        }
+                    }
+                } else {
                     items(current.workspaces, key = { it.id }) { workspace ->
                         WorkspaceRow(workspace, onOpen = { onOpen(workspace.url) })
                     }
@@ -114,10 +133,29 @@ internal fun WorkspacesScreen(
     }
 }
 
+@Preview
+@Composable
+private fun WorkspacesScreenPreview() {
+    WorkspacesScreen(
+        profile = AccountProfile(email = "test@example.com", name = "Test User"),
+        loadWorkspaces = {
+            WorkspacesResult.Loaded(
+                listOf(
+                    Workspace("mob_1", "Acme", "https://example.com"),
+                    Workspace("mob_2", "Side project", "https://example.org", "starting"),
+                    Workspace("mob_3", "Archive", "https://example.net", "stopped"),
+                ),
+            )
+        },
+        onOpen = {},
+        onSignOut = {},
+    )
+}
+
 @Composable
 private fun Centered(content: @Composable () -> Unit) {
     Column(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) { content() }
@@ -128,7 +166,7 @@ private fun PrimaryButton(text: String, onClick: () -> Unit) {
     Button(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.White),
+        colors = buttonColors(containerColor = Accent, contentColor = Color.White),
     ) {
         Text(text, fontWeight = FontWeight.Bold)
     }
@@ -189,7 +227,7 @@ private fun StatusBadge(status: String) {
 }
 
 @Composable
-private fun AccountMenu(profile: AccountProfile, onSignOut: () -> Unit, onDeveloperSettings: (() -> Unit)?) {
+private fun AccountMenu(profile: AccountProfile, onSignOut: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val initial = (profile.name.ifBlank { profile.email }).firstOrNull()?.uppercase() ?: "?"
     Box {
@@ -209,15 +247,6 @@ private fun AccountMenu(profile: AccountProfile, onSignOut: () -> Unit, onDevelo
                 if (profile.email.isNotBlank()) Text(profile.email, color = DimText, fontSize = 14.sp)
             }
             HorizontalDivider()
-            if (onDeveloperSettings != null) {
-                DropdownMenuItem(
-                    text = { Text("Developer settings") },
-                    onClick = {
-                        expanded = false
-                        onDeveloperSettings()
-                    },
-                )
-            }
             DropdownMenuItem(
                 text = { Text("Sign out") },
                 onClick = {
@@ -265,27 +294,22 @@ internal fun StartIntro() {
     }
 }
 
-/** The start screen's sign-in part: the button, and below it why the user was signed out or sign-in failed. */
+/**
+ * The start screen's sign-in part: the button, a link to sign in with another account than the one the
+ * browser is signed in to, and below them why the user was signed out or sign-in failed.
+ */
 @Composable
-internal fun SignInSection(signingIn: Boolean, message: String?, error: String?, onSignIn: () -> Unit) {
+internal fun SignInSection(
+    signingIn: Boolean,
+    message: String?,
+    error: String?,
+    onSignIn: () -> Unit,
+    onUseDifferentAccount: () -> Unit,
+) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Button(
-            onClick = onSignIn,
-            enabled = !signingIn,
-            modifier = Modifier.fillMaxWidth().height(CONTROL_HEIGHT),
-            shape = ControlShape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color.White,
-                contentColor = Color.Black,
-                disabledContainerColor = Color.White.copy(alpha = 0.4f),
-                disabledContentColor = Color.Black.copy(alpha = 0.6f),
-            ),
-        ) {
-            if (signingIn) {
-                CircularProgressIndicator(color = Accent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-            } else {
-                Text("Sign in with Möbius", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            }
+        StartButton("Sign in with Möbius", loading = signingIn, onClick = onSignIn)
+        TextButton(onClick = onUseDifferentAccount, enabled = !signingIn) {
+            Text("Use a different account", color = DimText)
         }
         when {
             error != null -> {
@@ -305,11 +329,28 @@ internal fun SignInSection(signingIn: Boolean, message: String?, error: String?,
                 modifier = Modifier.padding(top = 12.dp),
             )
         }
-        Text(
-            text = "or connect to a workspace by its address",
-            color = DimText,
-            fontSize = 14.sp,
-            modifier = Modifier.padding(top = 24.dp, bottom = 16.dp),
-        )
+    }
+}
+
+/** The start screen's white action button; [loading] disables it and shows a spinner in place of [text]. */
+@Composable
+internal fun StartButton(text: String, loading: Boolean = false, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        enabled = !loading,
+        modifier = Modifier.fillMaxWidth().height(CONTROL_HEIGHT),
+        shape = ControlShape,
+        colors = buttonColors(
+            containerColor = Lavender,
+            contentColor = Color.Black,
+            disabledContainerColor = Color.White.copy(alpha = 0.4f),
+            disabledContentColor = Color.Black.copy(alpha = 0.6f),
+        ),
+    ) {
+        if (loading) {
+            CircularProgressIndicator(color = Accent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+        } else {
+            Text(text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        }
     }
 }

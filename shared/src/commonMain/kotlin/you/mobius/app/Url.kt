@@ -1,22 +1,8 @@
 package you.mobius.app
 
 private val UrlRegex = Regex("""^https?://([^/:?#\s]+)(:\d{1,5})?([/?#]\S*)?$""", RegexOption.IGNORE_CASE)
-private val Ipv4Regex = Regex("""^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$""")
-private val DomainRegex = Regex("""^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$""", RegexOption.IGNORE_CASE)
 
-fun normalizeUrl(input: String): String {
-    val trimmed = input.trim()
-    return if ("://" in trimmed) trimmed else "https://$trimmed"
-}
-
-fun isValidUrl(input: String): Boolean {
-    if (input.isBlank()) return false
-    val match = UrlRegex.matchEntire(normalizeUrl(input)) ?: return false
-    val host = match.groupValues[1]
-    return host.equals("localhost", ignoreCase = true) ||
-        Ipv4Regex.matchEntire(host)?.groupValues?.drop(1)?.all { it.toInt() <= 255 } == true ||
-        DomainRegex.matches(host)
-}
+fun displayUrl(url: String): String = url.substringAfter("://").trimEnd('/')
 
 fun hostOf(url: String): String? = UrlRegex.matchEntire(url)?.groupValues?.get(1)?.lowercase()
 

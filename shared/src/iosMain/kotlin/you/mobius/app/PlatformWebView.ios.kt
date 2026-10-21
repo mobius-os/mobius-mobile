@@ -19,7 +19,6 @@ import kotlinx.cinterop.staticCFunction
 import kotlinx.cinterop.useContents
 import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.CoreGraphics.CGRectZero
-import platform.Foundation.NSHTTPURLResponse
 import platform.Foundation.NSNumber
 import platform.Foundation.NSSelectorFromString
 import platform.Foundation.NSStringFromClass
@@ -33,10 +32,6 @@ import platform.UIKit.UIRectEdgeLeft
 import platform.UIKit.UIScreenEdgePanGestureRecognizer
 import platform.UIKit.UIView
 import platform.WebKit.WKContentWorld
-import platform.WebKit.WKNavigation
-import platform.WebKit.WKNavigationDelegateProtocol
-import platform.WebKit.WKNavigationResponse
-import platform.WebKit.WKNavigationResponsePolicy
 import platform.WebKit.WKScriptMessage
 import platform.WebKit.WKScriptMessageHandlerWithReplyProtocol
 import platform.WebKit.WKUserContentController
@@ -56,10 +51,7 @@ internal actual val webViewInsets: WindowInsets
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable
-actual fun PlatformWebView(url: String, onLoaded: () -> Unit, onExit: () -> Unit, modifier: Modifier) {
-    val currentOnLoaded by rememberUpdatedState(onLoaded)
-    // WKWebView holds its navigation delegate weakly, so keep it alive here.
-    val navigationDelegate = remember { LoadReportingDelegate { currentOnLoaded() } }
+actual fun PlatformWebView(url: String, onExit: () -> Unit, modifier: Modifier) {
     val currentOnExit by rememberUpdatedState(onExit)
     // Gesture recognizers hold their target and delegate weakly too.
     val edgeSwipeBack = remember { EdgeSwipeBack { currentOnExit() } }
@@ -84,7 +76,6 @@ actual fun PlatformWebView(url: String, onLoaded: () -> Unit, onExit: () -> Unit
                 opaque = false
                 backgroundColor = UIColor.blackColor
                 scrollView.backgroundColor = UIColor.blackColor
-                this.navigationDelegate = navigationDelegate
                 edgeSwipeBack.attachTo(this)
                 hideKeyboardAccessoryBar()
                 nativeBridge?.attachTo(this)
@@ -200,30 +191,6 @@ private fun Any?.asBoolean(): Boolean? = when (this) {
     is Boolean -> this
     is NSNumber -> boolValue
     else -> null
-}
-
-private class LoadReportingDelegate(private val onLoaded: () -> Unit) :
-    NSObject(),
-    WKNavigationDelegateProtocol {
-    private var failed = false
-    private var reported = false
-
-    override fun webView(
-        webView: WKWebView,
-        decidePolicyForNavigationResponse: WKNavigationResponse,
-        decisionHandler: (WKNavigationResponsePolicy) -> Unit,
-    ) {
-        val status = (decidePolicyForNavigationResponse.response as? NSHTTPURLResponse)?.statusCode ?: 0L
-        if (decidePolicyForNavigationResponse.forMainFrame && status >= 400) failed = true
-        decisionHandler(WKNavigationResponsePolicy.WKNavigationResponsePolicyAllow)
-    }
-
-    override fun webView(webView: WKWebView, didFinishNavigation: WKNavigation?) {
-        if (!failed && !reported) {
-            reported = true
-            onLoaded()
-        }
-    }
 }
 
 private const val MIN_SWIPE_DISTANCE = 80.0

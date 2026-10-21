@@ -4,7 +4,6 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
-import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -38,10 +37,6 @@ internal actual fun secureRandomBytes(size: Int): ByteArray = ByteArray(size).al
 internal actual fun sha256(data: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(data)
 
 internal actual fun deviceInfo() = DeviceInfo(name = Build.MODEL, platform = "android")
-
-@Composable
-internal actual fun isDebugBuild(): Boolean =
-    (LocalContext.current.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
 @Composable
 internal actual fun rememberTokenStore(): TokenStore {

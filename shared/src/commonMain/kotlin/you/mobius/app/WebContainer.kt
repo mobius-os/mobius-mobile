@@ -22,10 +22,9 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun WebContainer(url: String, onLoaded: () -> Unit, onClose: () -> Unit) {
+fun WebContainer(url: String, onClose: () -> Unit) {
     PlatformWebView(
         url = url,
-        onLoaded = onLoaded,
         onExit = onClose,
         modifier = Modifier
             .fillMaxSize()
@@ -35,7 +34,7 @@ fun WebContainer(url: String, onLoaded: () -> Unit, onClose: () -> Unit) {
 }
 
 @Composable
-expect fun PlatformWebView(url: String, onLoaded: () -> Unit, onExit: () -> Unit, modifier: Modifier)
+expect fun PlatformWebView(url: String, onExit: () -> Unit, modifier: Modifier)
 
 /**
  * The web view's padding. Unlike `safeContent`, it must not follow the keyboard frame by frame:

@@ -32,10 +32,6 @@ internal expect fun rememberAuthSheet(): AuthSheet
 
 internal expect fun deviceInfo(): DeviceInfo
 
-/** Debug builds offer developer settings: the fake server or another base URL. */
-@Composable
-internal expect fun isDebugBuild(): Boolean
-
 sealed interface AccountState {
     /** [message] says why, when the app signed the user out by itself. */
     data class SignedOut(val message: String? = null) : AccountState
@@ -92,11 +88,12 @@ class Account(
             store.getString(WORKSPACE_URLS_KEY)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
         }
 
-    suspend fun signIn(sheet: AuthSheet, device: DeviceInfo): SignInResult {
+    /** With [forceLogin], the login page shows even if the browser is signed in, to use another account. */
+    suspend fun signIn(sheet: AuthSheet, device: DeviceInfo, forceLogin: Boolean = false): SignInResult {
         _state.value = AccountState.SignedOut()
         val pkce = PkceRequest.create()
         val redirect = try {
-            sheet.open(service.authorizeUrl(pkce.challenge, pkce.state)) ?: return SignInResult.Cancelled
+            sheet.open(service.authorizeUrl(pkce.challenge, pkce.state, forceLogin)) ?: return SignInResult.Cancelled
         } catch (_: AuthSheetException) {
             return SignInResult.Failed(SHEET_FAILED_MESSAGE)
         }
@@ -176,9 +173,6 @@ private fun AccountException.toMessage(fallback: String): String = when (this) {
     is AccountException.Unauthorized -> fallback
 }
 
-/**
- * The workspace a notification for [target] may open: one the user has been to, or one of the
- * signed-in account's. Notifications never open other sites.
- */
-fun notificationWorkspace(target: String, recentWorkspaces: List<String>, accountWorkspaces: List<String>): String? =
-    (recentWorkspaces + accountWorkspaces).firstOrNull { isSameSite(it, target) }
+/** The workspace a notification for [target] may open: one of the signed-in account's. Never other sites. */
+fun notificationWorkspace(target: String, accountWorkspaces: List<String>): String? =
+    accountWorkspaces.firstOrNull { isSameSite(it, target) }

@@ -3,7 +3,6 @@ package you.mobius.app
 import androidx.compose.runtime.Composable
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-import kotlin.experimental.ExperimentalNativeApi
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
@@ -83,10 +82,6 @@ internal actual fun sha256(data: ByteArray): ByteArray {
 }
 
 internal actual fun deviceInfo() = DeviceInfo(name = UIDevice.currentDevice.name, platform = "ios")
-
-@OptIn(ExperimentalNativeApi::class)
-@Composable
-internal actual fun isDebugBuild(): Boolean = kotlin.native.Platform.isDebugBinary
 
 @Composable
 internal actual fun rememberTokenStore(): TokenStore = KeychainTokenStore

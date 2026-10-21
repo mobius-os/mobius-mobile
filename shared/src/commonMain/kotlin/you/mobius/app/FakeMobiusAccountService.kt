@@ -1,5 +1,10 @@
 package you.mobius.app
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,12 +15,7 @@ import kotlinx.coroutines.delay
 /** What the fake server does; changes apply to the next call. */
 data class FakeServerConfig(val workspaces: Int = 3, val failure: FakeFailure = FakeFailure.None)
 
-enum class FakeFailure(val label: String) {
-    None("None"),
-    SignInNetwork("Sign-in: network error"),
-    WorkspacesNetwork("Workspaces: network error"),
-    WorkspacesUnauthorized("Workspaces: 401"),
-}
+enum class FakeFailure { None, SignInNetwork, WorkspacesNetwork, WorkspacesUnauthorized }
 
 private const val FAKE_CODE = "fake-code"
 private const val FAKE_TOKEN = "fake-token"
@@ -32,7 +32,7 @@ class FakeMobiusAccountService(private val config: () -> FakeServerConfig, priva
     MobiusAccountService {
     private var challenge: String? = null
 
-    override fun authorizeUrl(codeChallenge: String, state: String): String {
+    override fun authorizeUrl(codeChallenge: String, state: String, forceLogin: Boolean): String {
         challenge = codeChallenge
         return "$FAKE_AUTHORIZE_URL?state=$state"
     }
@@ -93,4 +93,27 @@ class FakeAuthSheet : AuthSheet {
             request = null
         }
     }
+}
+
+/** The fake server's sign-in page, as a dialog: each button is one way the sign-in can end. */
+@Composable
+internal fun FakeAuthDialog(sheet: FakeAuthSheet) {
+    val request = sheet.request ?: return
+    AlertDialog(
+        onDismissRequest = { request.complete(FakeAuthAnswer.Cancel) },
+        title = { Text("Fake sign-in") },
+        text = {
+            Column {
+                Text("Sign in as Test User (test@example.com)?")
+                TextButton(onClick = { request.complete(FakeAuthAnswer.Deny) }) { Text("Deny (access_denied)") }
+                TextButton(onClick = { request.complete(FakeAuthAnswer.WrongState) }) { Text("Return a wrong state") }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { request.complete(FakeAuthAnswer.Approve) }) { Text("Continue") }
+        },
+        dismissButton = {
+            TextButton(onClick = { request.complete(FakeAuthAnswer.Cancel) }) { Text("Cancel") }
+        },
+    )
 }

@@ -13,7 +13,6 @@ private val Base64Url = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
 /** 48 random bytes make a 64-character verifier, within PKCE's 43 to 128. */
 private const val VERIFIER_BYTES = 48
 private const val STATE_BYTES = 24
-private val VerifierRegex = Regex("""^[A-Za-z0-9\-._~]{43,128}$""")
 
 /** One sign-in attempt's secrets (RFC 7636): sent as the challenge, and checked on return by the state. */
 class PkceRequest private constructor(val verifier: String, val state: String) {
@@ -26,8 +25,6 @@ class PkceRequest private constructor(val verifier: String, val state: String) {
 
 /** The S256 code challenge for [verifier]. */
 fun codeChallenge(verifier: String): String = Base64Url.encode(sha256(verifier.encodeToByteArray()))
-
-fun isValidVerifier(verifier: String): Boolean = VerifierRegex.matches(verifier)
 
 /** A URL-safe random string of [bytes] random bytes. */
 internal fun randomToken(bytes: Int): String = Base64Url.encode(secureRandomBytes(bytes))

@@ -119,7 +119,8 @@ class AccountTest {
 
     @Test
     fun authorizeUrlHasPkceParameters() {
-        val url = Url(HttpMobiusAccountService("https://mobius.you/").authorizeUrl("challenge", "state1"))
+        val url = Url(HttpMobiusAccountService().authorizeUrl("challenge", "state1"))
+        assertEquals("www.mobius.you", url.host)
         assertEquals("/app/v1/authorize", url.encodedPath)
         assertEquals("code", url.parameters["response_type"])
         assertEquals(MOBIUS_CLIENT_ID, url.parameters["client_id"])
@@ -127,6 +128,13 @@ class AccountTest {
         assertEquals("challenge", url.parameters["code_challenge"])
         assertEquals("S256", url.parameters["code_challenge_method"])
         assertEquals("state1", url.parameters["state"])
+        assertNull(url.parameters["prompt"])
+    }
+
+    @Test
+    fun authorizeUrlForcesLoginForAnotherAccount() {
+        val url = Url(HttpMobiusAccountService().authorizeUrl("challenge", "state1", forceLogin = true))
+        assertEquals("login", url.parameters["prompt"])
     }
 
     @Test
@@ -235,22 +243,36 @@ class AccountTest {
         assertEquals(AccountState.SignedOut(), account.state.value)
     }
 
+    @Test
+    fun redirectIsNotFollowed() = runTest {
+        var requests = 0
+        val client = HttpClient(
+            MockEngine {
+                requests++
+                respond(
+                    "",
+                    HttpStatusCode.MovedPermanently,
+                    headersOf(HttpHeaders.Location, "https://elsewhere.example/"),
+                )
+            },
+        ) { accountClientDefaults() }
+        val account = Account(HttpMobiusAccountService(client = client), MemoryTokenStore("saved-token"), MemoryStore())
+        assertIs<WorkspacesResult.Failed>(account.loadWorkspaces())
+        assertEquals(1, requests)
+    }
+
     // Notification URL allowlist
 
     @Test
-    fun notificationsOpenOnlyRecentOrAccountWorkspaces() {
-        val recent = listOf("https://typed.example.com")
+    fun notificationsOpenOnlyAccountWorkspaces() {
         val account = listOf("https://acme.mobius.you")
-        assertEquals(
-            "https://typed.example.com",
-            notificationWorkspace("https://typed.example.com/chat/1", recent, account),
-        )
-        assertEquals(
-            "https://acme.mobius.you",
-            notificationWorkspace("https://ACME.mobius.you/x", recent, account),
-        )
-        assertNull(notificationWorkspace("https://evil.example.com/", recent, account))
-        assertNull(notificationWorkspace("javascript:alert(1)", recent, account))
-        assertNull(notificationWorkspace("https://acme.mobius.you/x", recent, emptyList()))
+        assertEquals("https://acme.mobius.you", notificationWorkspace("https://ACME.mobius.you/x", account))
+        assertNull(notificationWorkspace("https://typed.example.com/chat/1", account))
+        assertNull(notificationWorkspace("https://evil.example.com/", account))
+        assertNull(notificationWorkspace("javascript:alert(1)", account))
+        assertNull(notificationWorkspace("https://acme.mobius.you/x", emptyList()))
     }
 }
+
+/** RFC 7636: 43 to 128 characters from the unreserved set. */
+private fun isValidVerifier(verifier: String): Boolean = Regex("""^[A-Za-z0-9\-._~]{43,128}$""").matches(verifier)
