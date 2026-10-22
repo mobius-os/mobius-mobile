@@ -51,11 +51,11 @@ internal actual val webViewInsets: WindowInsets
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable
-actual fun PlatformWebView(url: String, onExit: () -> Unit, modifier: Modifier) {
-    val currentOnExit by rememberUpdatedState(onExit)
+actual fun PlatformWebView(url: String, onSignOut: () -> Unit, modifier: Modifier) {
+    val currentOnSignOut by rememberUpdatedState(onSignOut)
     // Gesture recognizers hold their target and delegate weakly too.
-    val edgeSwipeBack = remember { EdgeSwipeBack { currentOnExit() } }
-    val nativeBridge = remember(url) { originOf(url)?.let(::NativeBridge) }
+    val edgeSwipeBack = remember { EdgeSwipeBack() }
+    val nativeBridge = remember(url) { originOf(url)?.let { NativeBridge(it) { currentOnSignOut() } } }
 
     LaunchedEffect(nativeBridge) {
         nativeBridge?.let { LocationBridge.deliverTo(it.origin, it::evaluateInPage) }
@@ -90,7 +90,7 @@ actual fun PlatformWebView(url: String, onExit: () -> Unit, modifier: Modifier) 
 private const val PLATFORM = "ios"
 
 /** Adds `window.MobiusNative` (see [bridgeScript]) to the pages of [origin], and only to those. */
-private class NativeBridge(val origin: String) :
+private class NativeBridge(val origin: String, private val onSignOut: () -> Unit) :
     NSObject(),
     WKScriptMessageHandlerWithReplyProtocol {
     private var webView: WKWebView? = null
@@ -164,6 +164,11 @@ private class NativeBridge(val origin: String) :
                 respond(jsString("stopped"))
             }
 
+            SIGN_OUT -> {
+                respond("null")
+                onSignOut()
+            }
+
             PICK_FILES -> {
                 val data = body["data"] as? Map<*, *>
                 val request = FileRequest(
@@ -198,10 +203,10 @@ private const val MIN_SWIPE_DISTANCE = 80.0
 /**
  * Swiping in from the left edge goes back a page within the workspace, like Android's Back.
  * When there is no earlier workspace page (only sign-in steps on other sites, or nothing),
- * it leaves the workspace instead.
+ * it does nothing.
  */
 @OptIn(BetaInteropApi::class, ExperimentalForeignApi::class)
-private class EdgeSwipeBack(private val onExit: () -> Unit) :
+private class EdgeSwipeBack :
     NSObject(),
     UIGestureRecognizerDelegateProtocol {
     private var webView: WKWebView? = null
@@ -220,7 +225,7 @@ private class EdgeSwipeBack(private val onExit: () -> Unit) :
         val distance = recognizer.translationInView(recognizer.view).useContents { x }
         if (distance <= MIN_SWIPE_DISTANCE) return
         val view = webView
-        if (view != null && view.canGoBackWithinSite()) view.goBack() else onExit()
+        if (view != null && view.canGoBackWithinSite()) view.goBack()
     }
 
     override fun gestureRecognizer(

@@ -22,10 +22,10 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun WebContainer(url: String, onClose: () -> Unit) {
+fun WebContainer(url: String, onSignOut: () -> Unit) {
     PlatformWebView(
         url = url,
-        onExit = onClose,
+        onSignOut = onSignOut,
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
@@ -33,8 +33,12 @@ fun WebContainer(url: String, onClose: () -> Unit) {
     )
 }
 
+/**
+ * Back goes back a page within the workspace; there's no way back from it to the workspaces.
+ * [onSignOut] runs when the page calls `MobiusNative.signOut()`.
+ */
 @Composable
-expect fun PlatformWebView(url: String, onExit: () -> Unit, modifier: Modifier)
+expect fun PlatformWebView(url: String, onSignOut: () -> Unit, modifier: Modifier)
 
 /**
  * The web view's padding. Unlike `safeContent`, it must not follow the keyboard frame by frame:

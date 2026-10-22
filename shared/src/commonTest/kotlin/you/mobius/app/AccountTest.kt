@@ -244,6 +244,25 @@ class AccountTest {
     }
 
     @Test
+    fun lastWorkspaceIsOnlyOneOfTheAccountsAndClearedOnSignOut() = runTest {
+        val body = """{"workspaces":[{"id":"mob_1","name":"Acme","url":"https://acme.example"}]}"""
+        val tokens = MemoryTokenStore("saved-token")
+        val store = MemoryStore()
+        val account = Account(httpService(HttpStatusCode.OK, body), tokens, store)
+        account.loadWorkspaces()
+        account.lastWorkspace = "https://acme.example"
+        assertEquals("https://acme.example", account.lastWorkspace)
+        account.lastWorkspace = "https://other.example"
+        assertNull(account.lastWorkspace)
+
+        account.lastWorkspace = "https://acme.example"
+        val rejected = Account(httpService(HttpStatusCode.Unauthorized), tokens, store)
+        rejected.loadWorkspaces()
+        assertNull(rejected.lastWorkspace)
+        assertEquals("", store.getString("account_last_workspace"))
+    }
+
+    @Test
     fun redirectIsNotFollowed() = runTest {
         var requests = 0
         val client = HttpClient(

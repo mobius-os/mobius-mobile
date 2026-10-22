@@ -64,6 +64,7 @@ private const val PROFILE_ID_KEY = "account_id"
 private const val PROFILE_NAME_KEY = "account_name"
 private const val PROFILE_EMAIL_KEY = "account_email"
 private const val WORKSPACE_URLS_KEY = "account_workspace_urls"
+private const val LAST_WORKSPACE_KEY = "account_last_workspace"
 
 /**
  * The signed-in mobius.you account: the token in [tokens], the profile and the workspace
@@ -87,6 +88,11 @@ class Account(
         } else {
             store.getString(WORKSPACE_URLS_KEY)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
         }
+
+    /** The workspace the user opened last, to open again on launch; only one of the account's own. */
+    var lastWorkspace: String?
+        get() = store.getString(LAST_WORKSPACE_KEY)?.takeIf { it in workspaceUrls }
+        set(value) = store.putString(LAST_WORKSPACE_KEY, value.orEmpty())
 
     /** With [forceLogin], the login page shows even if the browser is signed in, to use another account. */
     suspend fun signIn(sheet: AuthSheet, device: DeviceInfo, forceLogin: Boolean = false): SignInResult {
@@ -148,7 +154,7 @@ class Account(
     private fun forget(message: String?) {
         tokens.clear()
         token = null
-        listOf(PROFILE_ID_KEY, PROFILE_NAME_KEY, PROFILE_EMAIL_KEY, WORKSPACE_URLS_KEY).forEach {
+        listOf(PROFILE_ID_KEY, PROFILE_NAME_KEY, PROFILE_EMAIL_KEY, WORKSPACE_URLS_KEY, LAST_WORKSPACE_KEY).forEach {
             store.putString(it, "")
         }
         _state.value = AccountState.SignedOut(message)

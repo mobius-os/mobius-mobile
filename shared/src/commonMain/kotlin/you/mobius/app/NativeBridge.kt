@@ -12,6 +12,9 @@ internal const val START_LOCATION = "startLocation"
 /** The `stopLocation` message. */
 internal const val STOP_LOCATION = "stopLocation"
 
+/** The `signOut` message: the page signed out, so the app signs out too and shows its start screen. */
+internal const val SIGN_OUT = "signOut"
+
 /** The page function [locationDeliveryScript] calls; it's only there while the page listens. */
 private const val DELIVER_LOCATION = "__mobiusDeliverLocation"
 
@@ -34,6 +37,9 @@ private const val DELIVER_LOCATION = "__mobiusDeliverLocation"
  * // page can't run (the app is in the background on iOS, or the page is reloading or closed) come
  * // once the page is back and has called startLocation again, which a reloaded page must do.
  * addEventListener("mobius:location", e => e.detail.positions)
+ *
+ * // Call when the user signs out: the app signs out too and closes the workspace for its start screen.
+ * await MobiusNative.signOut()
  * ```
  *
  * The user stopping location in the app (by leaving the workspace) ends tracking too.
@@ -66,6 +72,7 @@ internal fun bridgeScript(origin: String, post: String): String =
           });
         },
         stopLocation: () => post(${jsString(STOP_LOCATION)}),
+        signOut: () => post(${jsString(SIGN_OUT)}),
       });
     })();
     """.trimIndent()

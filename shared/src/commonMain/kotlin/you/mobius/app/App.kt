@@ -58,10 +58,7 @@ fun App() {
         val scope = rememberCoroutineScope()
         var signingIn by remember { mutableStateOf(false) }
         var signInError by remember { mutableStateOf<String?>(null) }
-        // Signed in, the app starts on the workspaces; Back from there shows the start screen.
-        var showWorkspaces by rememberSaveable { mutableStateOf(true) }
         val signIn: (forceLogin: Boolean) -> Unit = { forceLogin ->
-            showWorkspaces = true
             signingIn = true
             signInError = null
             scope.launch {
@@ -71,13 +68,15 @@ fun App() {
             }
         }
 
-        var openedUrl by rememberSaveable { mutableStateOf<String?>(null) }
+        // Starts on the workspace opened last, so the user doesn't have to pick it every time.
+        var openedUrl by rememberSaveable { mutableStateOf(account.lastWorkspace) }
         // A page inside the opened workspace to start on instead of its own address.
         var startUrl by rememberSaveable { mutableStateOf<String?>(null) }
 
         // Location is tracked for the open workspace only (in the background too); leaving it stops that.
         val openWorkspace = { workspace: String?, start: String? ->
             if (workspace == null || originOf(workspace) != LocationBridge.trackedOrigin()) LocationBridge.stop()
+            if (workspace != null) account.lastWorkspace = workspace
             openedUrl = workspace
             startUrl = start
         }
@@ -93,17 +92,13 @@ fun App() {
 
         when (val url = openedUrl) {
             null -> when (val state = accountState) {
-                is AccountState.SignedIn -> if (showWorkspaces) {
-                    SystemBackHandler { showWorkspaces = false }
-                    WorkspacesScreen(
-                        profile = state.profile,
-                        loadWorkspaces = account::loadWorkspaces,
-                        onOpen = { openWorkspace(it, null) },
-                        onSignOut = { scope.launch { account.signOut() } },
-                    )
-                } else {
-                    StartScreen { StartButton("Open your workspaces") { showWorkspaces = true } }
-                }
+                // Signed in, the workspaces are the first screen; Back from there leaves the app.
+                is AccountState.SignedIn -> WorkspacesScreen(
+                    profile = state.profile,
+                    loadWorkspaces = account::loadWorkspaces,
+                    onOpen = { openWorkspace(it, null) },
+                    onSignOut = { scope.launch { account.signOut() } },
+                )
 
                 is AccountState.SignedOut -> StartScreen {
                     SignInSection(
@@ -119,7 +114,11 @@ fun App() {
             else -> key(url, startUrl) {
                 WebContainer(
                     startUrl ?: url,
-                    onClose = { openWorkspace(null, null) },
+                    // Signed out in the page: sign out of the app too, which shows the start screen.
+                    onSignOut = {
+                        openWorkspace(null, null)
+                        scope.launch { account.signOut() }
+                    },
                 )
             }
         }

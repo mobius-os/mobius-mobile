@@ -1,8 +1,11 @@
 name: CI
 
-# Started by hand for now (Actions → CI → Run workflow), to save macOS minutes. Add
-# pull_request / push triggers here to run it automatically.
+# Runs on every pull request to main, with only the jobs for the platforms the PR changes
+# (see the `changes` job). It can also be started by hand (Actions → CI → Run workflow) for
+# any branch, with a choice of jobs.
 on:
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       platforms:
@@ -11,14 +14,56 @@ on:
         options: [both, android, ios]
         default: both
 
-# A new run on the same branch cancels the one still running there.
+# A new run on the same branch or PR (e.g. a new push) cancels the one still running there.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# paths-filter lists the PR's files through the API.
+permissions:
+  contents: read
+  pull-requests: read
+
 jobs:
+  # Which platforms to check: from the changed files on a PR, from the choice when started by hand.
+  # Shared code, build files and this workflow count for both.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      android: ${{ github.event_name == 'workflow_dispatch' && inputs.platforms != 'ios' || steps.filter.outputs.android == 'true' }}
+      ios: ${{ github.event_name == 'workflow_dispatch' && inputs.platforms != 'android' || steps.filter.outputs.ios == 'true' }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            shared: &shared
+              - 'shared/src/commonMain/**'
+              - 'shared/src/commonTest/**'
+              - 'shared/build.gradle.kts'
+              - 'build.gradle.kts'
+              - 'settings.gradle.kts'
+              - 'gradle.properties'
+              - 'gradle/**'
+              - 'gradlew'
+              - '.github/workflows/ci.yml'
+            android:
+              - *shared
+              - 'androidApp/**'
+              - 'shared/src/androidMain/**'
+              - 'shared/src/androidHostTest/**'
+              # Checked by spotless and verifyStoreListing, which run in the android job.
+              - '.editorconfig'
+              - 'fastlane/**'
+            ios:
+              - *shared
+              - 'iosApp/**'
+              - 'shared/src/iosMain/**'
+
   android:
-    if: inputs.platforms != 'ios'
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -39,7 +84,8 @@ jobs:
             **/build/test-results/
 
   ios:
-    if: inputs.platforms != 'android'
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
     runs-on: macos-15
     timeout-minutes: 45
     steps:
