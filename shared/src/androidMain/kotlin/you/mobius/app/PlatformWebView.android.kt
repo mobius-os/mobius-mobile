@@ -6,6 +6,7 @@ import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.foundation.layout.Box
@@ -46,8 +47,10 @@ private const val PLATFORM = "android"
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-actual fun PlatformWebView(url: String, onExit: () -> Unit, modifier: Modifier) {
+actual fun PlatformWebView(url: String, onSignOut: () -> Unit, modifier: Modifier) {
     var webView by remember { mutableStateOf<WebView?>(null) }
+    val currentOnSignOut by rememberUpdatedState(onSignOut)
+    val activity = LocalActivity.current
     val origin = originOf(url)
 
     val context = LocalContext.current
@@ -106,9 +109,10 @@ actual fun PlatformWebView(url: String, onExit: () -> Unit, modifier: Modifier) 
         }
     }
 
+    // On the first workspace page, Back puts the app in the background, like leaving any app.
     BackHandler {
         val view = webView
-        if (view != null && view.canGoBackWithinSite()) view.goBack() else onExit()
+        if (view != null && view.canGoBackWithinSite()) view.goBack() else activity?.moveTaskToBack(true)
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -131,10 +135,12 @@ actual fun PlatformWebView(url: String, onExit: () -> Unit, modifier: Modifier) 
                     cookies.setAcceptThirdPartyCookies(this, true)
                     webViewClient = CookieFlushingClient()
                     webChromeClient = FileChooserClient(fileChooser::show)
-                    if (origin !=
-                        null
-                    ) {
-                        installNativeBridge(origin) { options, done -> currentRequestLocationStart(options, done) }
+                    if (origin != null) {
+                        installNativeBridge(
+                            origin,
+                            startLocation = { options, done -> currentRequestLocationStart(options, done) },
+                            signOut = { currentOnSignOut() },
+                        )
                     }
                     loadUrl(url)
                     webView = this
@@ -174,6 +180,7 @@ private val AndroidPost =
 private fun WebView.installNativeBridge(
     origin: String,
     startLocation: (LocationOptions, (LocationStart) -> Unit) -> Unit,
+    signOut: () -> Unit,
 ) {
     // Both are in every WebView from the last several years; without them there's no bridge.
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
@@ -206,6 +213,11 @@ private fun WebView.installNativeBridge(
             STOP_LOCATION -> {
                 LocationBridge.stop()
                 respond(jsString("stopped"))
+            }
+
+            SIGN_OUT -> {
+                respond("null")
+                signOut()
             }
         }
     }
