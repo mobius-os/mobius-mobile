@@ -33,8 +33,8 @@ internal expect fun rememberAuthSheet(): AuthSheet
 internal expect fun deviceInfo(): DeviceInfo
 
 sealed interface AccountState {
-    /** [message] says why, when the app signed the user out by itself. */
-    data class SignedOut(val message: String? = null) : AccountState
+    /** [reason] says why, when the app signed the user out by itself. */
+    data class SignedOut(val reason: SignOutReason? = null) : AccountState
 
     data class SignedIn(val profile: AccountProfile) : AccountState
 }
@@ -42,23 +42,37 @@ sealed interface AccountState {
 sealed interface SignInResult {
     data object Success : SignInResult
     data object Cancelled : SignInResult
-    data class Failed(val message: String) : SignInResult
+    data class Failed(val error: AccountError) : SignInResult
 }
 
 sealed interface WorkspacesResult {
     data class Loaded(val workspaces: List<Workspace>) : WorkspacesResult
-    data class Failed(val message: String) : WorkspacesResult
+    data class Failed(val error: AccountError) : WorkspacesResult
 
     /** The server rejected the token; [Account.state] is now signed out. */
     data object SignedOut : WorkspacesResult
 }
 
-const val SIGNED_OUT_MESSAGE = "You were signed out"
-private const val NETWORK_MESSAGE = "Couldn't reach Möbius. Check your connection and try again."
-private const val SIGN_IN_FAILED_MESSAGE = "Sign-in didn't work. Please try again."
-private const val SIGN_IN_DENIED_MESSAGE = "Sign-in was cancelled on mobius.you."
-private const val SHEET_FAILED_MESSAGE = "Couldn't open the sign-in page. Is a web browser installed?"
-private const val WORKSPACES_FAILED_MESSAGE = "Couldn't load your workspaces. Please try again."
+enum class SignOutReason {
+    /** The server no longer accepts the token. */
+    SessionExpired,
+}
+
+/** Why signing in or loading the workspaces failed; the screens show it in the user's language. */
+sealed interface AccountError {
+    data object Network : AccountError
+    data object SignInFailed : AccountError
+
+    /** The user declined on the sign-in page. */
+    data object SignInDenied : AccountError
+
+    /** The sign-in sheet couldn't be opened, e.g. no browser is installed. */
+    data object NoBrowser : AccountError
+    data object WorkspacesFailed : AccountError
+
+    /** The server's own explanation, shown as it is. */
+    data class Server(val message: String) : AccountError
+}
 
 private const val PROFILE_ID_KEY = "account_id"
 private const val PROFILE_NAME_KEY = "account_name"
@@ -101,21 +115,21 @@ class Account(
         val redirect = try {
             sheet.open(service.authorizeUrl(pkce.challenge, pkce.state, forceLogin)) ?: return SignInResult.Cancelled
         } catch (_: AuthSheetException) {
-            return SignInResult.Failed(SHEET_FAILED_MESSAGE)
+            return SignInResult.Failed(AccountError.NoBrowser)
         }
         val code = when (val parsed = parseAuthRedirect(redirect, pkce.state)) {
             is AuthRedirect.Code -> parsed.code
 
             is AuthRedirect.Error -> return SignInResult.Failed(
-                if (parsed.error == "access_denied") SIGN_IN_DENIED_MESSAGE else SIGN_IN_FAILED_MESSAGE,
+                if (parsed.error == "access_denied") AccountError.SignInDenied else AccountError.SignInFailed,
             )
 
-            else -> return SignInResult.Failed(SIGN_IN_FAILED_MESSAGE)
+            else -> return SignInResult.Failed(AccountError.SignInFailed)
         }
         val session = try {
             service.exchange(code, pkce.verifier, device)
         } catch (e: AccountException) {
-            return SignInResult.Failed(e.toMessage(SIGN_IN_FAILED_MESSAGE))
+            return SignInResult.Failed(e.toError(AccountError.SignInFailed))
         }
         tokens.save(session.token)
         token = session.token
@@ -132,10 +146,10 @@ class Account(
             WorkspacesResult.Loaded(workspaces)
         } catch (_: AccountException.Unauthorized) {
             // Only if it's still the same session; the user may have signed out and in meanwhile.
-            if (token == current) forget(SIGNED_OUT_MESSAGE)
+            if (token == current) forget(SignOutReason.SessionExpired)
             WorkspacesResult.SignedOut
         } catch (e: AccountException) {
-            WorkspacesResult.Failed(e.toMessage(WORKSPACES_FAILED_MESSAGE))
+            WorkspacesResult.Failed(e.toError(AccountError.WorkspacesFailed))
         }
     }
 
@@ -151,13 +165,13 @@ class Account(
         }
     }
 
-    private fun forget(message: String?) {
+    private fun forget(reason: SignOutReason?) {
         tokens.clear()
         token = null
         listOf(PROFILE_ID_KEY, PROFILE_NAME_KEY, PROFILE_EMAIL_KEY, WORKSPACE_URLS_KEY, LAST_WORKSPACE_KEY).forEach {
             store.putString(it, "")
         }
-        _state.value = AccountState.SignedOut(message)
+        _state.value = AccountState.SignedOut(reason)
     }
 
     private fun loadProfile() = AccountProfile(
@@ -173,9 +187,9 @@ class Account(
     }
 }
 
-private fun AccountException.toMessage(fallback: String): String = when (this) {
-    is AccountException.Network -> NETWORK_MESSAGE
-    is AccountException.Server -> serverMessage?.takeIf { it.isNotBlank() } ?: fallback
+private fun AccountException.toError(fallback: AccountError): AccountError = when (this) {
+    is AccountException.Network -> AccountError.Network
+    is AccountException.Server -> serverMessage?.takeIf { it.isNotBlank() }?.let(AccountError::Server) ?: fallback
     is AccountException.Unauthorized -> fallback
 }
 

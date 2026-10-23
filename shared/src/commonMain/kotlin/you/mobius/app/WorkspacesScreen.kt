@@ -49,7 +49,29 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import you.mobius.app.Lavender
+import org.jetbrains.compose.resources.stringResource
+import you.mobius.app.resources.Res
+import you.mobius.app.resources.error_network
+import you.mobius.app.resources.error_no_browser
+import you.mobius.app.resources.error_sign_in_denied
+import you.mobius.app.resources.error_sign_in_failed
+import you.mobius.app.resources.error_workspaces_failed
+import you.mobius.app.resources.open_website
+import you.mobius.app.resources.sign_in
+import you.mobius.app.resources.sign_out
+import you.mobius.app.resources.signed_out_session_expired
+import you.mobius.app.resources.start_description
+import you.mobius.app.resources.start_headline
+import you.mobius.app.resources.start_headline_highlight
+import you.mobius.app.resources.start_tagline
+import you.mobius.app.resources.status_failed
+import you.mobius.app.resources.status_starting
+import you.mobius.app.resources.status_stopped
+import you.mobius.app.resources.try_again
+import you.mobius.app.resources.use_different_account
+import you.mobius.app.resources.workspaces_empty
+import you.mobius.app.resources.workspaces_subtitle
+import you.mobius.app.resources.workspaces_title
 
 private const val MOBIUS_WEBSITE = "https://mobius.you"
 private val DimText = Color.White.copy(alpha = 0.6f)
@@ -82,7 +104,7 @@ internal fun WorkspacesScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Your Möbius",
+                    text = stringResource(Res.string.workspaces_title),
                     color = Color.White,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
@@ -96,7 +118,7 @@ internal fun WorkspacesScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Open existing workspaces",
+                    text = stringResource(Res.string.workspaces_subtitle),
                     color = Color.Gray,
                     fontSize = 14.sp,
                 )
@@ -108,9 +130,9 @@ internal fun WorkspacesScreen(
 
                 is WorkspacesResult.Failed -> item {
                     Centered {
-                        Text(current.message, color = Color.White, textAlign = TextAlign.Center)
+                        Text(current.error.text(), color = Color.White, textAlign = TextAlign.Center)
                         Spacer(Modifier.height(16.dp))
-                        PrimaryButton("Try again") { attempt++ }
+                        PrimaryButton(stringResource(Res.string.try_again)) { attempt++ }
                     }
                 }
 
@@ -118,9 +140,11 @@ internal fun WorkspacesScreen(
                     item {
                         val uriHandler = LocalUriHandler.current
                         Centered {
-                            Text("No workspaces yet", color = Color.White, fontSize = 18.sp)
+                            Text(stringResource(Res.string.workspaces_empty), color = Color.White, fontSize = 18.sp)
                             Spacer(Modifier.height(16.dp))
-                            PrimaryButton("Open mobius.you") { uriHandler.openUri(MOBIUS_WEBSITE) }
+                            PrimaryButton(stringResource(Res.string.open_website)) {
+                                uriHandler.openUri(MOBIUS_WEBSITE)
+                            }
                         }
                     }
                 } else {
@@ -216,7 +240,16 @@ private fun StatusBadge(status: String) {
         else -> DimText
     }
     Text(
-        text = status.replaceFirstChar { it.uppercase() },
+        text = when (status) {
+            "starting" -> stringResource(Res.string.status_starting)
+
+            "stopped" -> stringResource(Res.string.status_stopped)
+
+            "failed" -> stringResource(Res.string.status_failed)
+
+            // A status this version doesn't know yet, in the server's words.
+            else -> status.replaceFirstChar { it.uppercase() }
+        },
         color = color,
         fontSize = 12.sp,
         fontWeight = FontWeight.Bold,
@@ -248,7 +281,7 @@ private fun AccountMenu(profile: AccountProfile, onSignOut: () -> Unit) {
             }
             HorizontalDivider()
             DropdownMenuItem(
-                text = { Text("Sign out") },
+                text = { Text(stringResource(Res.string.sign_out)) },
                 onClick = {
                     expanded = false
                     onSignOut()
@@ -265,7 +298,7 @@ internal val Lavender = Color(0xFFB7A6FF)
 internal fun StartIntro() {
     Column(Modifier.fillMaxWidth()) {
         Text(
-            text = "Möbius · A self-hosted AI workspace",
+            text = stringResource(Res.string.start_tagline),
             color = DimText,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
@@ -273,8 +306,9 @@ internal fun StartIntro() {
         Spacer(Modifier.height(8.dp))
         Text(
             text = buildAnnotatedString {
-                append("Your apps and AI agents. ")
-                withStyle(SpanStyle(color = Lavender)) { append("One workspace.") }
+                append(stringResource(Res.string.start_headline))
+                append(" ")
+                withStyle(SpanStyle(color = Lavender)) { append(stringResource(Res.string.start_headline_highlight)) }
             },
             color = Color.White,
             fontSize = 40.sp,
@@ -284,9 +318,7 @@ internal fun StartIntro() {
         )
         Spacer(Modifier.height(16.dp))
         Text(
-            text = "Möbius brings chat, AI agents, and the apps they build into one workspace. Ask for a habit " +
-                "tracker, a news brief, or a tool for your project. Use the result beside the conversation, keep " +
-                "its source, and open the same workspace on your phone.",
+            text = stringResource(Res.string.start_description),
             color = DimText,
             fontSize = 16.sp,
             lineHeight = 24.sp,
@@ -301,35 +333,52 @@ internal fun StartIntro() {
 @Composable
 internal fun SignInSection(
     signingIn: Boolean,
-    message: String?,
-    error: String?,
+    signedOutReason: SignOutReason?,
+    error: AccountError?,
     onSignIn: () -> Unit,
     onUseDifferentAccount: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        StartButton("Sign in with Möbius", loading = signingIn, onClick = onSignIn)
+        StartButton(stringResource(Res.string.sign_in), loading = signingIn, onClick = onSignIn)
         TextButton(onClick = onUseDifferentAccount, enabled = !signingIn) {
-            Text("Use a different account", color = DimText)
+            Text(stringResource(Res.string.use_different_account), color = DimText)
         }
         when {
             error != null -> {
                 Text(
-                    text = error,
+                    text = error.text(),
                     color = Color(0xFFFF6B6B),
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 12.dp),
                 )
-                TextButton(onClick = onSignIn, enabled = !signingIn) { Text("Try again", color = Accent) }
+                TextButton(onClick = onSignIn, enabled = !signingIn) {
+                    Text(stringResource(Res.string.try_again), color = Accent)
+                }
             }
 
-            message != null -> Text(
-                text = message,
+            signedOutReason != null -> Text(
+                text = signedOutReason.text(),
                 color = DimText,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 12.dp),
             )
         }
     }
+}
+
+@Composable
+private fun AccountError.text(): String = when (this) {
+    AccountError.Network -> stringResource(Res.string.error_network)
+    AccountError.SignInFailed -> stringResource(Res.string.error_sign_in_failed)
+    AccountError.SignInDenied -> stringResource(Res.string.error_sign_in_denied)
+    AccountError.NoBrowser -> stringResource(Res.string.error_no_browser)
+    AccountError.WorkspacesFailed -> stringResource(Res.string.error_workspaces_failed)
+    is AccountError.Server -> message
+}
+
+@Composable
+private fun SignOutReason.text(): String = when (this) {
+    SignOutReason.SessionExpired -> stringResource(Res.string.signed_out_session_expired)
 }
 
 /** The start screen's white action button; [loading] disables it and shows a spinner in place of [text]. */

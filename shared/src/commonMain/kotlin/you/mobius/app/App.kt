@@ -57,13 +57,13 @@ fun App() {
         val accountState by account.state.collectAsState()
         val scope = rememberCoroutineScope()
         var signingIn by remember { mutableStateOf(false) }
-        var signInError by remember { mutableStateOf<String?>(null) }
+        var signInError by remember { mutableStateOf<AccountError?>(null) }
         val signIn: (forceLogin: Boolean) -> Unit = { forceLogin ->
             signingIn = true
             signInError = null
             scope.launch {
                 val result = account.signIn(if (fake) fakeAuthSheet else platformAuthSheet, deviceInfo(), forceLogin)
-                signInError = (result as? SignInResult.Failed)?.message
+                signInError = (result as? SignInResult.Failed)?.error
                 signingIn = false
             }
         }
@@ -103,7 +103,7 @@ fun App() {
                 is AccountState.SignedOut -> StartScreen {
                     SignInSection(
                         signingIn = signingIn,
-                        message = state.message,
+                        signedOutReason = state.reason,
                         error = signInError,
                         onSignIn = { signIn(false) },
                         onUseDifferentAccount = { signIn(true) },
