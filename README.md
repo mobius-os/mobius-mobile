@@ -1,16 +1,42 @@
-# Möbius
-
-Your apps and AI agents in one self-hosted workspace, now on your phone. The Möbius app opens your existing
-workspaces from [mobius.you](https://mobius.you) on Android and iOS.
-
-<p>
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_start.png" width="160" alt="Start screen">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2_workspaces.png" width="160" alt="Workspaces">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3_workspace.png" width="160" alt="Workspace chat">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4_menu.png" width="160" alt="Side menu">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5_store.png" width="160" alt="App Store">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6_files.png" width="160" alt="Files">
+<p align="center">
+  <img src="iosApp/iosApp/Assets.xcassets/AppIcon.appiconset/app-icon-1024.png" width="104" alt="Möbius">
 </p>
+
+<h1 align="center">Möbius for Android and iOS</h1>
+
+<p align="center">
+  Your apps and AI agents in one self-hosted workspace, now on your phone. The Möbius app opens your existing workspaces from <a href="https://mobius.you">mobius.you</a> on Android and iOS.
+</p>
+
+<p align="center">
+  <a href="https://mobius.you/"><strong>Start for free</strong></a> ·
+  <a href="https://github.com/mobius-os/mobius">Möbius platform</a> ·
+  <a href="#running-the-apps">Run the app</a> ·
+  <a href="#store-screenshots">Store screenshots</a>
+</p>
+
+<table>
+  <tr>
+    <td width="33%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_start.png" alt="The start screen with sign-in"></td>
+    <td width="33%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2_workspaces.png" alt="The list of your Möbius workspaces"></td>
+    <td width="33%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3_workspace.png" alt="A chat asking the agent for a habit tracker"></td>
+  </tr>
+  <tr>
+    <td><strong>Sign in:</strong> one account for every workspace you run.</td>
+    <td><strong>Workspaces:</strong> open any of them in a tap.</td>
+    <td><strong>Chat:</strong> ask for an app and watch it get built.</td>
+  </tr>
+  <tr>
+    <td width="33%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4_menu.png" alt="The side menu with chats, apps, and projects"></td>
+    <td width="33%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5_store.png" alt="The App Store inside a workspace"></td>
+    <td width="33%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6_files.png" alt="Adding files: upload or pick a recent one"></td>
+  </tr>
+  <tr>
+    <td><strong>Menu:</strong> chats, apps, and projects, a tap away.</td>
+    <td><strong>App Store:</strong> give your agent new abilities.</td>
+    <td><strong>Files:</strong> upload new ones or pick a recent file.</td>
+  </tr>
+</table>
 
 ### Project structure
 
