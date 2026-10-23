@@ -36,7 +36,8 @@ private class StoreShot(
 private val Shots = listOf(
     StoreShot("1_start", "Your apps and AI agents", "One workspace, now on your phone") {
         StartScreen {
-            SignInSection(signingIn = false, message = null, error = null, onSignIn = {}, onUseDifferentAccount = {})
+            SignInSection(signingIn = false, signedOutReason = null, error = null, onSignIn = {
+            }, onUseDifferentAccount = {})
         }
     },
     StoreShot("2_workspaces", "All your workspaces", "Open any of them in a tap") {

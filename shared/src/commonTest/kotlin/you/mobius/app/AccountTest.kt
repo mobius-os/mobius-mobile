@@ -176,7 +176,7 @@ class AccountTest {
         val account = Account(service, MemoryTokenStore(), MemoryStore())
         val sheet = AuthSheet { url -> "$AUTH_REDIRECT_URI?code=fake-code&state=${Url(url).parameters["state"]}" }
         val result = assertIs<SignInResult.Failed>(account.signIn(sheet, device))
-        assertTrue("connection" in result.message)
+        assertEquals(AccountError.Network, result.error)
     }
 
     // Workspaces and 401
@@ -217,7 +217,7 @@ class AccountTest {
 
         assertEquals(WorkspacesResult.SignedOut, account.loadWorkspaces())
         assertNull(tokens.token)
-        assertEquals(AccountState.SignedOut(SIGNED_OUT_MESSAGE), account.state.value)
+        assertEquals(AccountState.SignedOut(SignOutReason.SessionExpired), account.state.value)
         assertEquals(emptyList(), account.workspaceUrls)
         assertEquals("", store.getString("account_email"))
         // Next launch starts signed out.
@@ -229,7 +229,7 @@ class AccountTest {
         val tokens = MemoryTokenStore("saved-token")
         val body = """{"error":"unavailable","message":"Down for maintenance."}"""
         val account = Account(httpService(HttpStatusCode.ServiceUnavailable, body), tokens, MemoryStore())
-        assertEquals(WorkspacesResult.Failed("Down for maintenance."), account.loadWorkspaces())
+        assertEquals(WorkspacesResult.Failed(AccountError.Server("Down for maintenance.")), account.loadWorkspaces())
         assertEquals("saved-token", tokens.token)
     }
 

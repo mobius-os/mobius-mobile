@@ -1,0 +1,40 @@
+<resources>
+    <!-- Start screen -->
+    <string name="start_tagline">Möbius · A self-hosted AI workspace</string>
+    <!-- The headline is "Your apps and AI agents. One workspace.", with the second sentence highlighted. -->
+    <string name="start_headline">Your apps and AI agents.</string>
+    <string name="start_headline_highlight">One workspace.</string>
+    <string name="start_description">Möbius brings chat, AI agents, and the apps they build into one workspace. Ask for a habit tracker, a news brief, or a tool for your project. Use the result beside the conversation, keep its source, and open the same workspace on your phone.</string>
+    <string name="sign_in">Sign in with Möbius</string>
+    <string name="use_different_account">Use a different account</string>
+    <string name="try_again">Try again</string>
+
+    <!-- Why the user is signed out, or why signing in or loading the workspaces failed -->
+    <string name="signed_out_session_expired">You were signed out</string>
+    <string name="error_network">Couldn't reach Möbius. Check your connection and try again.</string>
+    <string name="error_sign_in_failed">Sign-in didn't work. Please try again.</string>
+    <string name="error_sign_in_denied">Sign-in was cancelled on mobius.you.</string>
+    <string name="error_no_browser">Couldn't open the sign-in page. Is a web browser installed?</string>
+    <string name="error_workspaces_failed">Couldn't load your workspaces. Please try again.</string>
+
+    <!-- Workspaces screen -->
+    <string name="workspaces_title">Your Möbius</string>
+    <string name="workspaces_subtitle">Open existing workspaces</string>
+    <string name="workspaces_empty">No workspaces yet</string>
+    <string name="open_website">Open mobius.you</string>
+    <string name="sign_out">Sign out</string>
+    <!-- A workspace's status, shown as a badge when it isn't running -->
+    <string name="status_starting">Starting</string>
+    <string name="status_stopped">Stopped</string>
+    <string name="status_failed">Failed</string>
+
+    <!-- Add files screen, opened by a page's file input -->
+    <string name="close">Close</string>
+    <string name="add_files_title">Add files</string>
+    <string name="add">Add</string>
+    <string name="upload_files">Upload files</string>
+    <string name="recent_files">Recent</string>
+    <string name="recent_files_empty">Files you upload will show up here.</string>
+    <string name="selected">Selected</string>
+    <string name="search_recent_files">Search recent files</string>
+</resources>

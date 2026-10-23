@@ -60,6 +60,7 @@ kotlin {
             implementation(libs.compose.material3)
             implementation(libs.compose.ui)
             implementation(libs.compose.uiToolingPreview)
+            implementation(libs.compose.components.resources)
             implementation(libs.androidx.lifecycle.runtimeCompose)
             implementation(libs.ktor.client.core)
             implementation(libs.kotlinx.serialization.json)
@@ -80,6 +81,12 @@ kotlin {
             implementation(libs.ktor.client.mock)
         }
     }
+}
+
+// The app's text is in src/commonMain/composeResources/values/strings.xml, with translations in
+// values-<language> folders next to it; the screens read it through the generated Res class.
+compose.resources {
+    packageOfResClass = "you.mobius.app.resources"
 }
 
 dependencies {

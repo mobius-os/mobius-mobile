@@ -31,3 +31,5 @@ Three modules/projects:
 - `iosApp/` — Xcode project (SwiftUI entry `iOSApp.swift`/`ContentView.swift`) embedding the shared Compose UI via `MainViewController`. Not part of the Gradle build.
 
 New cross-platform code goes in `shared/src/commonMain`; use `expect`/`actual` (as with `SystemBackHandler` in `Platform.kt` or `rememberAuthSheet` in `Account.kt`) for platform-specific APIs. Targets are `iosArm64` and `iosSimulatorArm64` only (no x64 simulator).
+
+User-visible text goes in `shared/src/commonMain/composeResources/values/strings.xml` (Compose Multiplatform resources, read with `stringResource(Res.string.…)`, `Res` in `you.mobius.app.resources`), never as literals in Compose code; translations go in `values-<language>/` next to it. Logic returns types, not text (`AccountError`, `SignOutReason`), and the screens turn them into strings. Exceptions: Android-only text used outside Compose (notification channels in `shared/src/androidMain/res` and `androidApp/src/main/res`), iOS `Info.plist` texts, the dev-only `FakeAuthDialog`, and the server's own error messages (`AccountError.Server`), shown as they are.
