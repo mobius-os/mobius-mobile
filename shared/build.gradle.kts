@@ -92,6 +92,28 @@ roborazzi {
     outputDir.set(layout.buildDirectory.dir("store-screenshots"))
 }
 
+// Start each render from an empty folder, so a renamed or removed shot doesn't reach fastlane again.
+val storeScreenshotTests = tasks.withType<Test>().matching { it.name == "testAndroidHostTest" }
+storeScreenshotTests.configureEach {
+    val recorded = layout.buildDirectory.dir("store-screenshots")
+    doFirst { recorded.get().asFile.deleteRecursively() }
+}
+
+// The workspace's web screens can't be rendered, so scripts/capture-web-screens.sh captures them from
+// a running emulator and simulator; then the store screenshots are recorded with them.
+// -Pplatform=android or -Pplatform=ios captures only that one.
+val captureWebScreens = tasks.register<Exec>("captureWebScreens") {
+    group = "store"
+    description = "Captures the web screens from a running emulator and simulator, then updates the store screenshots."
+    workingDir = rootProject.projectDir
+    commandLine("scripts/capture-web-screens.sh", providers.gradleProperty("platform").getOrElse("all"))
+    environment("ADB", androidComponents.sdkComponents.adb.get().asFile.path)
+    // The script would otherwise run Gradle itself to update the store screenshots.
+    environment("STORE_SCREENSHOTS", "skip")
+    finalizedBy("storeScreenshots")
+}
+storeScreenshotTests.configureEach { mustRunAfter(captureWebScreens) }
+
 tasks.register<Sync>("storeScreenshots") {
     group = "store"
     description = "Records the store screenshots and copies them to the fastlane folders."
