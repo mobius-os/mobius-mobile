@@ -19,7 +19,6 @@ import kotlinx.cinterop.staticCFunction
 import kotlinx.cinterop.useContents
 import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.CoreGraphics.CGRectZero
-import platform.Foundation.NSHTTPURLResponse
 import platform.Foundation.NSNumber
 import platform.Foundation.NSSelectorFromString
 import platform.Foundation.NSStringFromClass
@@ -33,10 +32,6 @@ import platform.UIKit.UIRectEdgeLeft
 import platform.UIKit.UIScreenEdgePanGestureRecognizer
 import platform.UIKit.UIView
 import platform.WebKit.WKContentWorld
-import platform.WebKit.WKNavigation
-import platform.WebKit.WKNavigationDelegateProtocol
-import platform.WebKit.WKNavigationResponse
-import platform.WebKit.WKNavigationResponsePolicy
 import platform.WebKit.WKScriptMessage
 import platform.WebKit.WKScriptMessageHandlerWithReplyProtocol
 import platform.WebKit.WKUserContentController
@@ -56,14 +51,11 @@ internal actual val webViewInsets: WindowInsets
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable
-actual fun PlatformWebView(url: String, onLoaded: () -> Unit, onExit: () -> Unit, modifier: Modifier) {
-    val currentOnLoaded by rememberUpdatedState(onLoaded)
-    // WKWebView holds its navigation delegate weakly, so keep it alive here.
-    val navigationDelegate = remember { LoadReportingDelegate { currentOnLoaded() } }
-    val currentOnExit by rememberUpdatedState(onExit)
+actual fun PlatformWebView(url: String, onSignOut: () -> Unit, modifier: Modifier) {
+    val currentOnSignOut by rememberUpdatedState(onSignOut)
     // Gesture recognizers hold their target and delegate weakly too.
-    val edgeSwipeBack = remember { EdgeSwipeBack { currentOnExit() } }
-    val nativeBridge = remember(url) { originOf(url)?.let(::NativeBridge) }
+    val edgeSwipeBack = remember { EdgeSwipeBack() }
+    val nativeBridge = remember(url) { originOf(url)?.let { NativeBridge(it) { currentOnSignOut() } } }
 
     LaunchedEffect(nativeBridge) {
         nativeBridge?.let { LocationBridge.deliverTo(it.origin, it::evaluateInPage) }
@@ -84,7 +76,6 @@ actual fun PlatformWebView(url: String, onLoaded: () -> Unit, onExit: () -> Unit
                 opaque = false
                 backgroundColor = UIColor.blackColor
                 scrollView.backgroundColor = UIColor.blackColor
-                this.navigationDelegate = navigationDelegate
                 edgeSwipeBack.attachTo(this)
                 hideKeyboardAccessoryBar()
                 nativeBridge?.attachTo(this)
@@ -99,7 +90,7 @@ actual fun PlatformWebView(url: String, onLoaded: () -> Unit, onExit: () -> Unit
 private const val PLATFORM = "ios"
 
 /** Adds `window.MobiusNative` (see [bridgeScript]) to the pages of [origin], and only to those. */
-private class NativeBridge(val origin: String) :
+private class NativeBridge(val origin: String, private val onSignOut: () -> Unit) :
     NSObject(),
     WKScriptMessageHandlerWithReplyProtocol {
     private var webView: WKWebView? = null
@@ -173,6 +164,11 @@ private class NativeBridge(val origin: String) :
                 respond(jsString("stopped"))
             }
 
+            SIGN_OUT -> {
+                respond("null")
+                onSignOut()
+            }
+
             PICK_FILES -> {
                 val data = body["data"] as? Map<*, *>
                 val request = FileRequest(
@@ -220,39 +216,15 @@ private fun Any?.asBoolean(): Boolean? = when (this) {
     else -> null
 }
 
-private class LoadReportingDelegate(private val onLoaded: () -> Unit) :
-    NSObject(),
-    WKNavigationDelegateProtocol {
-    private var failed = false
-    private var reported = false
-
-    override fun webView(
-        webView: WKWebView,
-        decidePolicyForNavigationResponse: WKNavigationResponse,
-        decisionHandler: (WKNavigationResponsePolicy) -> Unit,
-    ) {
-        val status = (decidePolicyForNavigationResponse.response as? NSHTTPURLResponse)?.statusCode ?: 0L
-        if (decidePolicyForNavigationResponse.forMainFrame && status >= 400) failed = true
-        decisionHandler(WKNavigationResponsePolicy.WKNavigationResponsePolicyAllow)
-    }
-
-    override fun webView(webView: WKWebView, didFinishNavigation: WKNavigation?) {
-        if (!failed && !reported) {
-            reported = true
-            onLoaded()
-        }
-    }
-}
-
 private const val MIN_SWIPE_DISTANCE = 80.0
 
 /**
  * Swiping in from the left edge goes back a page within the workspace, like Android's Back.
  * When there is no earlier workspace page (only sign-in steps on other sites, or nothing),
- * it leaves the workspace instead.
+ * it does nothing.
  */
 @OptIn(BetaInteropApi::class, ExperimentalForeignApi::class)
-private class EdgeSwipeBack(private val onExit: () -> Unit) :
+private class EdgeSwipeBack :
     NSObject(),
     UIGestureRecognizerDelegateProtocol {
     private var webView: WKWebView? = null
@@ -271,7 +243,7 @@ private class EdgeSwipeBack(private val onExit: () -> Unit) :
         val distance = recognizer.translationInView(recognizer.view).useContents { x }
         if (distance <= MIN_SWIPE_DISTANCE) return
         val view = webView
-        if (view != null && view.canGoBackWithinSite()) view.goBack() else onExit()
+        if (view != null && view.canGoBackWithinSite()) view.goBack()
     }
 
     override fun gestureRecognizer(

@@ -18,6 +18,9 @@ internal const val REQUEST_STEPS_PERMISSION = "requestStepsPermission"
 internal const val READ_STEPS = "readSteps"
 internal const val STOP_STEPS = "stopSteps"
 
+/** The `signOut` message: the page signed out, so the app signs out too and shows its start screen. */
+internal const val SIGN_OUT = "signOut"
+
 /** The page function [locationDeliveryScript] calls; it's only there while the page listens. */
 private const val DELIVER_LOCATION = "__mobiusDeliverLocation"
 
@@ -50,6 +53,9 @@ private const val DELIVER_LOCATION = "__mobiusDeliverLocation"
  * // may be missing: { source, buckets: [{ start, end, steps }] }. Rejects for a longer range.
  * await MobiusNative.readSteps({ from, to })
  * await MobiusNative.stopSteps()  // stops counting in the background; history stays
+ *
+ * // Call when the user signs out: the app signs out too and closes the workspace for its start screen.
+ * await MobiusNative.signOut()
  * ```
  *
  * The user stopping location in the app (by leaving the workspace) ends tracking too.
@@ -86,6 +92,7 @@ internal fun bridgeScript(origin: String, post: String): String =
         requestStepsPermission: () => post(${jsString(REQUEST_STEPS_PERMISSION)}),
         readSteps: (range = {}) => post(${jsString(READ_STEPS)}, { from: number(range.from), to: number(range.to) }),
         stopSteps: () => post(${jsString(STOP_STEPS)}),
+        signOut: () => post(${jsString(SIGN_OUT)}),
       });
     })();
     """.trimIndent()

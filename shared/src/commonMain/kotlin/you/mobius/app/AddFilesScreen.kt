@@ -55,6 +55,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.jetbrains.compose.resources.stringResource
+import you.mobius.app.resources.Res
+import you.mobius.app.resources.add
+import you.mobius.app.resources.add_files_title
+import you.mobius.app.resources.close
+import you.mobius.app.resources.recent_files
+import you.mobius.app.resources.recent_files_empty
+import you.mobius.app.resources.search_recent_files
+import you.mobius.app.resources.selected
+import you.mobius.app.resources.upload_files
 
 private val CardColor = Color(0xFF1E1E1E)
 private val ControlColor = Color(0xFF2A2A2A)
@@ -99,10 +109,10 @@ internal fun AddFilesScreen(
                 modifier = Modifier.size(48.dp),
                 colors = IconButtonDefaults.iconButtonColors(containerColor = ControlColor),
             ) {
-                Icon(CloseIcon, contentDescription = "Close", tint = Color.White)
+                Icon(CloseIcon, contentDescription = stringResource(Res.string.close), tint = Color.White)
             }
             Text(
-                text = "Add files",
+                text = stringResource(Res.string.add_files_title),
                 color = Color.White,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -115,7 +125,7 @@ internal fun AddFilesScreen(
                         onClick = { onAdd(selected) },
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.White),
                     ) {
-                        Text("Add", fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(Res.string.add), fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -140,11 +150,11 @@ internal fun AddFilesScreen(
                     ) {
                         Icon(UploadIcon, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
                         Spacer(Modifier.width(24.dp))
-                        Text("Upload files", color = Color.White, fontSize = 18.sp)
+                        Text(stringResource(Res.string.upload_files), color = Color.White, fontSize = 18.sp)
                     }
                     HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
                     Text(
-                        text = "Recent",
+                        text = stringResource(Res.string.recent_files),
                         color = Color.White,
                         fontSize = 18.sp,
                         modifier = Modifier.padding(top = 24.dp),
@@ -154,7 +164,7 @@ internal fun AddFilesScreen(
             if (recent.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(
-                        text = "Files you upload will show up here.",
+                        text = stringResource(Res.string.recent_files_empty),
                         color = Color.White.copy(alpha = 0.6f),
                         fontSize = 15.sp,
                     )
@@ -226,7 +236,7 @@ private fun RecentFileCard(
             if (selected) {
                 Icon(
                     CheckIcon,
-                    contentDescription = "Selected",
+                    contentDescription = stringResource(Res.string.selected),
                     tint = Color.White,
                     modifier = Modifier.size(18.dp),
                 )
@@ -255,7 +265,13 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
         )
         Spacer(Modifier.width(16.dp))
         Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) Text("Search recent files", color = Color.White.copy(alpha = 0.6f), fontSize = 17.sp)
+            if (query.isEmpty()) {
+                Text(
+                    stringResource(Res.string.search_recent_files),
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 17.sp,
+                )
+            }
             BasicTextField(
                 value = query,
                 onValueChange = onQueryChange,

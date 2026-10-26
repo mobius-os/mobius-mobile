@@ -1,0 +1,20 @@
+Möbius brings chat, AI agents, and the apps they build into one self-hosted workspace. Ask for a habit tracker, a news brief, or a tool for your project, use the result beside the conversation, keep its source, and pick up right where you left off on your phone.
+
+The Möbius app opens your existing workspaces from mobius.you on Android.
+
+• All your workspaces in one place
+Sign in with your Möbius account and see every workspace you have. Open any of them in a tap, and see at a glance which ones are still starting.
+
+• Switch accounts
+Sign out or sign in with a different account whenever you need to.
+
+• Bring your files along
+Upload files from your phone, or pick one you uploaded recently. Take a photo or video with the camera and attach it straight away.
+
+• Stay in the loop
+Get notified when something in your workspace needs you, and jump straight to the right page.
+
+• Share your location when you want to
+Your workspace can use your location while you choose to share it, for example in apps that need to know where you are.
+
+You need a Möbius account to use the app. Learn more at https://mobius.you

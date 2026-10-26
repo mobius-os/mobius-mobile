@@ -1,3 +1,45 @@
+<p align="center">
+  <img src="iosApp/iosApp/Assets.xcassets/AppIcon.appiconset/app-icon-1024.png" width="104" alt="Möbius">
+</p>
+
+<h1 align="center">Möbius for Android and iOS</h1>
+
+<p align="center">
+  Your apps and AI agents in one self-hosted workspace, now on your phone. The Möbius app opens your existing workspaces from <a href="https://mobius.you">mobius.you</a> on Android and iOS.
+</p>
+
+<p align="center">
+  <a href="https://mobius.you/"><strong>Start for free</strong></a> ·
+  <a href="https://github.com/mobius-os/mobius">Möbius platform</a> ·
+  <a href="#running-the-apps">Run the app</a> ·
+  <a href="#store-screenshots">Store screenshots</a>
+</p>
+
+<table>
+  <tr>
+    <td width="33%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_start.png" alt="The start screen with sign-in"></td>
+    <td width="33%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2_workspaces.png" alt="The list of your Möbius workspaces"></td>
+    <td width="33%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3_workspace.png" alt="A chat asking the agent for a habit tracker"></td>
+  </tr>
+  <tr>
+    <td><strong>Sign in:</strong> one account for every workspace you run.</td>
+    <td><strong>Workspaces:</strong> open any of them in a tap.</td>
+    <td><strong>Chat:</strong> ask for an app and watch it get built.</td>
+  </tr>
+  <tr>
+    <td width="33%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4_menu.png" alt="The side menu with chats, apps, and projects"></td>
+    <td width="33%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5_store.png" alt="The App Store inside a workspace"></td>
+    <td width="33%"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6_files.png" alt="Adding files: upload or pick a recent one"></td>
+  </tr>
+  <tr>
+    <td><strong>Menu:</strong> chats, apps, and projects, a tap away.</td>
+    <td><strong>App Store:</strong> give your agent new abilities.</td>
+    <td><strong>Files:</strong> upload new ones or pick a recent file.</td>
+  </tr>
+</table>
+
+### Project structure
+
 This is a Kotlin Multiplatform project targeting Android, iOS.
 
 * [/iosApp](./iosApp/iosApp) contains an iOS application. Even if you’re sharing your UI with Compose Multiplatform,
@@ -25,6 +67,44 @@ Use the run button in your IDE's editor gutter, or run tests using Gradle tasks:
 
 - Android tests: `./gradlew :shared:testAndroidHostTest`
 - iOS tests: `./gradlew :shared:iosSimulatorArm64Test`
+
+### Store screenshots
+
+The Play Store and App Store screenshots in [/fastlane](./fastlane) are generated, not drawn by hand. Each one is a
+screen of the app in a phone frame with a caption, at the sizes the stores require (1080×1920 for Play, 1290×2796
+for the App Store, plus Play's 1024×500 feature graphic). They're listed in
+[StoreScreenshots.kt](./shared/src/androidHostTest/kotlin/you/mobius/app/StoreScreenshots.kt).
+
+- **Native screens** (start, workspaces, files) are rendered from the Compose code, so they're always up to date:
+
+  ```
+  ./gradlew :shared:storeScreenshots
+  ```
+
+- **Workspace screens** (chat, side menu, App Store) are web pages inside the app, which can't be rendered that way.
+  They're screenshots of the real app, taken on a running Android emulator and iOS simulator and kept in
+  [resources/store](./shared/src/androidHostTest/resources/store). Capture them again when the workspace's look
+  changes, or before a release, so the store pages show the app as it is:
+
+  ```
+  ./gradlew captureWebScreens                      # both platforms
+  ./gradlew captureWebScreens -Pplatform=android   # or -Pplatform=ios
+  ```
+
+  This relaunches the app on each device, taps through to each screen, captures and crops it, and then updates the
+  store screenshots. Before running it:
+
+  - Start an Android emulator (1080×2400) and an iPhone 17 simulator, both with the app installed and signed in to a
+    workspace that has a "Habit tracker" chat and the App Store pinned in its side menu.
+  - Install [AXe](https://github.com/cameroncooke/AXe), which taps in the iOS simulator:
+    `brew install cameroncooke/axe/axe`.
+
+  The taps are at fixed positions for those two devices. If you use other devices, or the side menu changes, a
+  capture lands on the wrong screen: update the positions at the top of
+  [capture-web-screens.sh](./scripts/capture-web-screens.sh). If a page is still loading in a capture, give it more
+  time, e.g. `LOAD_WAIT=12 PAGE_WAIT=6 ./gradlew captureWebScreens`.
+
+Look through the images in [/fastlane](./fastlane) before committing them.
 
 ---
 

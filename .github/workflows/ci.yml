@@ -1,0 +1,113 @@
+name: CI
+
+# Runs on every pull request to main, with only the jobs for the platforms the PR changes
+# (see the `changes` job). It can also be started by hand (Actions → CI → Run workflow) for
+# any branch, with a choice of jobs.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: Which jobs to run
+        type: choice
+        options: [both, android, ios]
+        default: both
+
+# A new run on the same branch or PR (e.g. a new push) cancels the one still running there.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# paths-filter lists the PR's files through the API.
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  # Which platforms to check: from the changed files on a PR, from the choice when started by hand.
+  # Shared code, build files and this workflow count for both.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      android: ${{ github.event_name == 'workflow_dispatch' && inputs.platforms != 'ios' || steps.filter.outputs.android == 'true' }}
+      ios: ${{ github.event_name == 'workflow_dispatch' && inputs.platforms != 'android' || steps.filter.outputs.ios == 'true' }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            shared: &shared
+              - 'shared/src/commonMain/**'
+              - 'shared/src/commonTest/**'
+              - 'shared/build.gradle.kts'
+              - 'build.gradle.kts'
+              - 'settings.gradle.kts'
+              - 'gradle.properties'
+              - 'gradle/**'
+              - 'gradlew'
+              - '.github/workflows/ci.yml'
+            android:
+              - *shared
+              - 'androidApp/**'
+              - 'shared/src/androidMain/**'
+              - 'shared/src/androidHostTest/**'
+              # Checked by spotless and verifyStoreListing, which run in the android job.
+              - '.editorconfig'
+              - 'fastlane/**'
+            ios:
+              - *shared
+              - 'iosApp/**'
+              - 'shared/src/iosMain/**'
+
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      # Formatting, lint, host tests (which render the store screenshots) and the store listing check.
+      - run: ./gradlew check :androidApp:assembleDebug
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-reports
+          path: |
+            **/build/reports/
+            **/build/test-results/
+
+  ios:
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      # Kotlin/Native's compiler and dependencies, downloaded on first use.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+      - run: ./gradlew :shared:iosSimulatorArm64Test
+      # Builds the app, including the Shared framework through the project's Gradle build phase.
+      - run: >
+          xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug
+          -sdk iphonesimulator -destination 'generic/platform=iOS Simulator'
+          CODE_SIGNING_ALLOWED=NO build
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-reports
+          path: shared/build/reports/

@@ -2,13 +2,13 @@ package you.mobius.app
 
 import android.annotation.SuppressLint
 import android.view.ViewGroup
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.webkit.CookieManager
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.foundation.layout.Box
@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -49,9 +51,14 @@ private const val PLATFORM = "android"
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-actual fun PlatformWebView(url: String, onLoaded: () -> Unit, onExit: () -> Unit, modifier: Modifier) {
+actual fun PlatformWebView(url: String, onSignOut: () -> Unit, modifier: Modifier) {
     var webView by remember { mutableStateOf<WebView?>(null) }
-    val currentOnLoaded by rememberUpdatedState(onLoaded)
+    // A web view whose renderer is gone can't be used again, so it's replaced with a new one,
+    // which reopens the page it was on.
+    var webViewRestarts by remember { mutableIntStateOf(0) }
+    var startUrl by remember(url) { mutableStateOf(url) }
+    val currentOnSignOut by rememberUpdatedState(onSignOut)
+    val activity = LocalActivity.current
     val origin = originOf(url)
 
     val context = LocalContext.current
@@ -111,48 +118,56 @@ actual fun PlatformWebView(url: String, onLoaded: () -> Unit, onExit: () -> Unit
         }
     }
 
+    // On the first workspace page, Back puts the app in the background, like leaving any app.
     BackHandler {
         val view = webView
-        if (view != null && view.canGoBackWithinSite()) view.goBack() else onExit()
+        if (view != null && view.canGoBackWithinSite()) view.goBack() else activity?.moveTaskToBack(true)
     }
 
     Box(Modifier.fillMaxSize()) {
-        AndroidView(
-            modifier = modifier,
-            factory = { context ->
-                WebView(context).apply {
-                    // Compose gives AndroidView children WRAP_CONTENT, which makes Chromium report 0 for
-                    // CSS viewport units (vh/dvh). The web view always fills its Compose slot, so match it.
-                    layoutParams =
-                        ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                    // Match the app background so no white flash shows before the page paints.
-                    setBackgroundColor(android.graphics.Color.BLACK)
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.mediaPlaybackRequiresUserGesture = false
-                    // Sign-in hops between the workspace, its identity provider and Google.
-                    val cookies = CookieManager.getInstance()
-                    cookies.setAcceptCookie(true)
-                    cookies.setAcceptThirdPartyCookies(this, true)
-                    webViewClient = LoadReportingClient { currentOnLoaded() }
-                    webChromeClient = FileChooserClient(fileChooser::show)
-                    if (origin !=
-                        null
-                    ) {
-                        installNativeBridge(origin, steps) { options, done ->
-                            currentRequestLocationStart(options, done)
+        key(webViewRestarts) {
+            AndroidView(
+                modifier = modifier,
+                factory = { context ->
+                    WebView(context).apply {
+                        // Compose gives AndroidView children WRAP_CONTENT, which makes Chromium report 0 for
+                        // CSS viewport units (vh/dvh). The web view always fills its Compose slot, so match it.
+                        layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+                        // Match the app background so no white flash shows before the page paints.
+                        setBackgroundColor(android.graphics.Color.BLACK)
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        // Sign-in hops between the workspace, its identity provider and Google.
+                        val cookies = CookieManager.getInstance()
+                        cookies.setAcceptCookie(true)
+                        cookies.setAcceptThirdPartyCookies(this, true)
+                        webViewClient = CookieFlushingClient(
+                            onRendererGone = { view ->
+                                startUrl = view.url ?: startUrl
+                                webViewRestarts++
+                            },
+                        )
+                        webChromeClient = FileChooserClient(fileChooser::show)
+                        if (origin != null) {
+                            installNativeBridge(
+                                origin,
+                                steps,
+                                startLocation = { options, done -> currentRequestLocationStart(options, done) },
+                                signOut = { currentOnSignOut() },
+                            )
                         }
+                        loadUrl(startUrl)
+                        webView = this
                     }
-                    loadUrl(url)
-                    webView = this
-                }
-            },
-            onRelease = { view ->
-                CookieManager.getInstance().flush()
-                webView = null
-                view.destroy()
-            },
-        )
+                },
+                onRelease = { view ->
+                    CookieManager.getInstance().flush()
+                    if (webView === view) webView = null
+                    view.destroy()
+                },
+            )
+        }
         fileChooser.Screen()
     }
 }
@@ -185,6 +200,7 @@ private fun WebView.installNativeBridge(
     origin: String,
     steps: Steps,
     startLocation: (LocationOptions, (LocationStart) -> Unit) -> Unit,
+    signOut: () -> Unit,
 ) {
     // Both are in every WebView from the last several years; without them there's no bridge.
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
@@ -237,6 +253,11 @@ private fun WebView.installNativeBridge(
             }
 
             STOP_STEPS -> steps.stop { respond(stepsStatusJs(it)) }
+
+            SIGN_OUT -> {
+                respond("null")
+                signOut()
+            }
         }
     }
     WebViewCompat.addDocumentStartJavaScript(this, bridgeScript(origin, AndroidPost), allowedOrigins)
@@ -251,25 +272,23 @@ private fun WebView.canGoBackWithinSite(): Boolean {
     return isSameSite(previous, url ?: return false)
 }
 
-private class LoadReportingClient(private val onLoaded: () -> Unit) : WebViewClient() {
-    private var failed = false
-    private var reported = false
-
-    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-        if (request.isForMainFrame) failed = true
-    }
-
-    override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
-        if (request.isForMainFrame) failed = true
+/**
+ * Keeps navigation inside the web view, saves cookies once each page has loaded, and reports when
+ * the page's renderer was killed or crashed instead of letting it take the app down with it.
+ *
+ * Lint's MissingOnRenderProcessGone flags Kotlin's superclass call to the WebViewClient constructor
+ * even though onRenderProcessGone is implemented here, hence the suppression.
+ */
+@SuppressLint("MissingOnRenderProcessGone")
+private class CookieFlushingClient(private val onRendererGone: (WebView) -> Unit) : WebViewClient() {
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+        onRendererGone(view)
+        return true
     }
 
     override fun onPageFinished(view: WebView, url: String?) {
         // Save sign-in cookies to disk now rather than on Android's periodic timer,
         // so they survive the app being closed right after logging in.
         CookieManager.getInstance().flush()
-        if (!failed && !reported) {
-            reported = true
-            onLoaded()
-        }
     }
 }
