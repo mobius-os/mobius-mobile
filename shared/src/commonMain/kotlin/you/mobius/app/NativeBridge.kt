@@ -49,7 +49,8 @@ private const val DELIVER_LOCATION = "__mobiusDeliverLocation"
  * await MobiusNative.pickFolder()
  * await MobiusNative.listFolder(id, path)  // { entries: [{ name, kind: "file" | "folder", size, modified, type }] }
  * await MobiusNative.folderEntry(id, path)  // { name, kind, size, modified, type }; files only have the last three
- * await MobiusNative.readFolderFile(id, path, offset, length)  // { size, data }: data is base64, at most 4 MB
+ * // { size, data }: data is base64, of at most length bytes (default and most: 4 MB); fewer at the end.
+ * await MobiusNative.readFolderFile(id, path, offset, length)
  * await MobiusNative.forgetFolder(id)  // null
  * ```
  *
@@ -87,7 +88,7 @@ internal fun bridgeScript(origin: String, post: String): String =
         pickFolder: () => post(${jsString(PICK_FOLDER)}),
         listFolder: (id, path = "") => post(${jsString(LIST_FOLDER)}, { id: String(id), path: String(path) }),
         folderEntry: (id, path = "") => post(${jsString(FOLDER_ENTRY)}, { id: String(id), path: String(path) }),
-        readFolderFile: (id, path, offset = 0, length = 0) => post(${jsString(READ_FOLDER_FILE)}, {
+        readFolderFile: (id, path, offset = 0, length) => post(${jsString(READ_FOLDER_FILE)}, {
           id: String(id), path: String(path), offset: number(offset), length: number(length),
         }),
         forgetFolder: (id) => post(${jsString(FORGET_FOLDER)}, { id: String(id) }),

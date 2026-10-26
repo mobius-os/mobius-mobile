@@ -1,10 +1,11 @@
 package you.mobius.app
 
 import kotlin.io.encoding.Base64
-import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -21,6 +22,7 @@ import you.mobius.app.resources.folder_is_a_file
 import you.mobius.app.resources.folder_is_a_folder
 import you.mobius.app.resources.folder_needs_permission
 import you.mobius.app.resources.folder_not_found
+import you.mobius.app.resources.folder_unavailable
 import you.mobius.app.resources.folder_unnamed
 
 /** The `pickFolder` message: shows the system folder picker. */
@@ -80,6 +82,9 @@ internal enum class FolderProblem(val code: String) {
     /** The phone couldn't list the folder, or open or read the file. */
     CannotRead("device_error"),
 
+    /** The folder's provider isn't there now (say, its SD card was removed, or its app stopped). */
+    FolderUnavailable("device_error"),
+
     /** The phone couldn't keep the right to open a folder the user just picked. */
     CannotKeep("device_error"),
 
@@ -108,6 +113,7 @@ internal object ResourceFolderTexts : FolderTexts {
         FolderProblem.IsAFolder -> getString(Res.string.folder_is_a_folder, path)
         FolderProblem.NeedsPermission -> getString(Res.string.folder_needs_permission)
         FolderProblem.CannotRead -> getString(Res.string.folder_cannot_read, path)
+        FolderProblem.FolderUnavailable -> getString(Res.string.folder_unavailable)
         FolderProblem.CannotKeep -> getString(Res.string.folder_cannot_keep)
         FolderProblem.Failed -> getString(Res.string.folder_failed)
     }
@@ -163,6 +169,13 @@ internal class SharedFolders(
     /** Renewed locations from the background thread, saved by [handle] on its own. */
     private val renewals = Channel<Pair<String, String>>(Channel.UNLIMITED)
 
+    /**
+     * Picks under way, and folders forgotten meanwhile: one of the picks may be of the same
+     * folder, which isn't saved yet, so they are only given up once the picks are done.
+     */
+    private var picking = 0
+    private val releaseAfterPicks = mutableSetOf<String>()
+
     init {
         access.onLocationRenewed = { old, new -> renewals.trySend(old to new) }
     }
@@ -184,14 +197,29 @@ internal class SharedFolders(
     }
 
     private suspend fun pick(): JsonElement {
-        val folder = access.pick() ?: return JsonNull
-        val id = newFolderId()
-        store.putString(LOCATION_KEY_PREFIX + id, folder.location)
-        saveIds(ids() + id)
-        val name = folder.name?.takeIf { it.isNotEmpty() } ?: texts.unnamedFolder()
-        return buildJsonObject {
-            put("id", id)
-            put("name", name)
+        picking++
+        try {
+            val folder = access.pick() ?: return JsonNull
+            val name = try {
+                (folder.name?.takeIf { it.isNotEmpty() } ?: texts.unnamedFolder())
+                    .also { currentCoroutineContext().ensureActive() }
+            } catch (cancelled: CancellationException) {
+                // The page went away while the user picked: it will never have the id to forget it by.
+                releaseAfterPicks += folder.location
+                throw cancelled
+            }
+            val id = randomToken(FOLDER_ID_BYTES)
+            store.putString(LOCATION_KEY_PREFIX + id, folder.location)
+            saveIds(ids() + id)
+            return buildJsonObject {
+                put("id", id)
+                put("name", name)
+            }
+        } finally {
+            if (--picking == 0) {
+                releaseAfterPicks.forEach(::releaseUnlessUsed)
+                releaseAfterPicks.clear()
+            }
         }
     }
 
@@ -199,12 +227,17 @@ internal class SharedFolders(
         val id = data.id ?: return JsonNull
         val location = locationOf(id) ?: return JsonNull
         store.remove(LOCATION_KEY_PREFIX + id)
-        val others = ids() - id
-        saveIds(others)
-        // Picking a folder again, or twice, gives it another id. On Android the right to open it
-        // belongs to the folder, not the id, so it is kept while any other id still uses it.
-        if (others.none { locationOf(it) == location }) runCatching { access.release(location) }
+        saveIds(ids() - id)
+        if (picking > 0) releaseAfterPicks += location else releaseUnlessUsed(location)
         return JsonNull
+    }
+
+    /**
+     * Picking a folder again, or twice, gives it another id. On Android the right to open it
+     * belongs to the folder, not the id, so it is kept while any other id still uses it.
+     */
+    private fun releaseUnlessUsed(location: String) {
+        if (ids().none { locationOf(it) == location }) runCatching { access.release(location) }
     }
 
     /** Points every id that used an old location at its new one. */
@@ -234,7 +267,8 @@ internal class SharedFolders(
             else -> {
                 val offset = data.offset?.takeIf { it.isFinite() }?.toLong()?.coerceAtLeast(0) ?: 0
                 val length =
-                    data.length?.takeIf { it.isFinite() }?.toLong()?.coerceIn(0, MAX_FOLDER_READ_BYTES.toLong()) ?: 0
+                    data.length?.takeIf { it.isFinite() }?.toLong()?.coerceIn(0, MAX_FOLDER_READ_BYTES.toLong())
+                        ?: MAX_FOLDER_READ_BYTES.toLong()
                 val file = access.read(location, path, offset, length.toInt())
                 buildJsonObject {
                     put("size", file.size)
@@ -257,9 +291,8 @@ internal fun folderPath(path: String): List<String> {
     return names
 }
 
-private fun newFolderId(): String = Random.nextBytes(12).joinToString("") {
-    (it.toInt() and 0xff).toString(16).padStart(2, '0')
-}
+/** A folder id is the page's handle to the user's files, so it's random like the app's other tokens. */
+private const val FOLDER_ID_BYTES = 12
 
 private fun entryJs(entry: FolderEntry): JsonObject = buildJsonObject {
     put("name", entry.name)

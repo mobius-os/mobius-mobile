@@ -4,7 +4,13 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -35,7 +41,17 @@ class SharedFoldersTest {
         val reads = mutableListOf<Pair<Long, Int>>()
         val content = "hello world".encodeToByteArray()
 
-        override suspend fun pick() = picked
+        /** While set, the picker stays open until it's completed. */
+        var open: CompletableDeferred<Unit>? = null
+
+        /** The page goes away just as the user picks. */
+        var pageLeavesWhilePicking = false
+
+        override suspend fun pick(): PickedFolder? {
+            open?.await()
+            if (pageLeavesWhilePicking) currentCoroutineContext().cancel()
+            return picked
+        }
 
         override fun list(location: String, path: List<String>): List<FolderEntry> {
             if (location !in known) throw FolderException(FolderProblem.NeedsPermission)
@@ -90,7 +106,7 @@ class SharedFoldersTest {
         val picked = parse(folders.handle(PICK_FOLDER, FolderMessage())).jsonObject
         assertEquals("Photos", picked["name"]!!.jsonPrimitive.content)
         val id = picked["id"]!!.jsonPrimitive.content
-        assertTrue(id.matches(Regex("[0-9a-f]{24}")))
+        assertTrue(id.matches(Regex("[A-Za-z0-9_-]{16}")))
         // The page never sees where the folder is.
         assertTrue("tree://" !in picked.toString())
 
@@ -127,7 +143,9 @@ class SharedFoldersTest {
         val id = parse(folders.handle(PICK_FOLDER, FolderMessage())).jsonObject["id"]!!.jsonPrimitive.content
         folders.handle(READ_FOLDER_FILE, FolderMessage(id, "a.txt", offset = -5.0, length = 1e12))
         folders.handle(READ_FOLDER_FILE, FolderMessage(id, "a.txt", offset = Double.NaN, length = null))
-        assertEquals(listOf(0L to MAX_FOLDER_READ_BYTES, 0L to 0), access.reads)
+        folders.handle(READ_FOLDER_FILE, FolderMessage(id, "a.txt", offset = 3.0, length = 0.0))
+        // No length reads as much as it can.
+        assertEquals(listOf(0L to MAX_FOLDER_READ_BYTES, 0L to MAX_FOLDER_READ_BYTES, 3L to 0), access.reads)
     }
 
     @Test
@@ -206,6 +224,30 @@ class SharedFoldersTest {
         folders.handle(FORGET_FOLDER, FolderMessage(id = id))
         access.onLocationRenewed("tree://photos", "bookmark://photos-renewed")
         folders.handle(LIST_FOLDER, FolderMessage(id = id, path = ""))
+        assertTrue(store.values.isEmpty())
+    }
+
+    @Test
+    fun forgettingAFolderWhileItIsPickedAgainKeepsIt() = runTest {
+        val folders = folders(testScheduler)
+        val old = parse(folders.handle(PICK_FOLDER, FolderMessage())).jsonObject["id"]!!.jsonPrimitive.content
+        access.open = CompletableDeferred()
+        val pickAgain = async { parse(folders.handle(PICK_FOLDER, FolderMessage())).jsonObject }
+        runCurrent()
+        folders.handle(FORGET_FOLDER, FolderMessage(id = old))
+        access.open!!.complete(Unit)
+        val new = pickAgain.await()["id"]!!.jsonPrimitive.content
+        assertEquals(emptyList(), access.released)
+        val listed = parse(folders.handle(LIST_FOLDER, FolderMessage(id = new, path = ""))).jsonObject
+        assertTrue("entries" in listed)
+    }
+
+    @Test
+    fun aPickThePageNeverHearsOfIsGivenUp() = runTest {
+        val folders = folders(testScheduler)
+        access.pageLeavesWhilePicking = true
+        launch { folders.handle(PICK_FOLDER, FolderMessage()) }.join()
+        assertEquals(listOf("tree://photos"), access.released)
         assertTrue(store.values.isEmpty())
     }
 

@@ -45,6 +45,7 @@
     <string name="folder_is_a_folder">“%1$s” is a folder.</string>
     <string name="folder_needs_permission">The phone no longer lets the app open this folder. Pick it again.</string>
     <string name="folder_cannot_read">The phone couldn't read “%1$s”.</string>
+    <string name="folder_unavailable">The phone can't open this folder right now. Check that its storage or app is available.</string>
     <string name="folder_cannot_keep">The phone couldn't keep this folder.</string>
     <string name="folder_failed">The phone couldn't open that.</string>
     <!-- The name of a shared folder whose real name the phone doesn't say -->

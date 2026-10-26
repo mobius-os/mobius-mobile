@@ -3,8 +3,10 @@ package you.mobius.app
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.database.ContentObserver
 import android.database.Cursor
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -13,12 +15,14 @@ import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTre
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
-import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.InputStream
 import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 /** [AndroidFolderAccess] with its folder picker registered for this screen. */
@@ -45,6 +49,10 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > MAX_FOUND
     }
 
+    /** A file being read from a provider that can't seek, kept open for the next piece. */
+    private var streaming: StreamingRead? = null
+    private val streamingLock = Any()
+
     // A tree URI doesn't go stale, so there is never a new location to report.
     override var onLocationRenewed: (old: String, new: String) -> Unit = { _, _ -> }
 
@@ -60,7 +68,9 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
         }
         val tree = result.await() ?: return null
         // Both ask the folder's provider, which may be slow (a cloud drive), so not on the main thread.
-        return withContext(Dispatchers.IO) {
+        // Not cancellable once the permission is taken: SharedFolders gives it up again when the
+        // page went away meanwhile, but only if it learns of the folder.
+        return withContext(Dispatchers.IO + NonCancellable) {
             resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             val root = document(tree, DocumentsContract.getTreeDocumentId(tree))
             PickedFolder(tree.toString(), root?.name)
@@ -76,7 +86,7 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
         val tree = tree(location)
         val folder = resolve(tree, path)
         if (!folder.isFolder) throw FolderException(FolderProblem.IsAFile, path)
-        return children(tree, folder.id).map { it.entry }
+        return children(tree, folder.id, path).map { it.entry }
     }
 
     override fun entry(location: String, path: List<String>): FolderEntry = resolve(tree(location), path).entry
@@ -86,13 +96,13 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
         val file = resolve(tree, path)
         if (file.isFolder) throw FolderException(FolderProblem.IsAFolder, path)
         val uri = DocumentsContract.buildDocumentUriUsingTree(tree, file.id)
-        val bytes = try {
+        val piece = try {
             readRange(uri, offset, length)
         } catch (_: FileNotFoundException) {
             drop(tree, path)
             throw FolderException(FolderProblem.NotFound, path)
         }
-        return FileBytes(file.entry.size ?: (offset + bytes.size), bytes)
+        return FileBytes(file.entry.size ?: piece.size ?: (offset + piece.bytes.size), piece.bytes)
     }
 
     override fun release(location: String) {
@@ -116,23 +126,32 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
     private fun resolve(tree: Uri, path: List<String>): Doc {
         known(tree, path)?.let { return it }
         var current = document(tree, DocumentsContract.getTreeDocumentId(tree))
-            ?: throw FolderException(FolderProblem.NotFound, path)
+            ?: throw FolderException(FolderProblem.FolderUnavailable)
         path.forEachIndexed { index, name ->
             val at = path.take(index + 1)
             if (!current.isFolder) throw FolderException(FolderProblem.NotFound, at)
             current = known(tree, at)
-                ?: children(tree, current.id).firstOrNull { it.name == name }
+                ?: children(tree, current.id, path.take(index)).firstOrNull { it.name == name }
                 ?: throw FolderException(FolderProblem.NotFound, path)
             keep(tree, at, current.id)
         }
         return current
     }
 
-    /** The document found at [path] before, if it's still there under that name. */
+    /**
+     * The document found at [path] before, if it's still there under that name. Anything else,
+     * including the provider refusing it (it may have moved out of the picked folder, and keep its
+     * id), means looking for it again.
+     */
     private fun known(tree: Uri, path: List<String>): Doc? {
         if (path.isEmpty()) return null
         val id = synchronized(found) { found[foundKey(tree, path)] } ?: return null
-        return document(tree, id)?.takeIf { it.name == path.last() } ?: run {
+        val doc = try {
+            document(tree, id)
+        } catch (_: FolderException) {
+            null
+        }
+        return doc?.takeIf { it.name == path.last() } ?: run {
             drop(tree, path)
             null
         }
@@ -147,38 +166,90 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
     }
 
     private fun document(tree: Uri, id: String): Doc? =
-        query(DocumentsContract.buildDocumentUriUsingTree(tree, id)).firstOrNull()
+        query(DocumentsContract.buildDocumentUriUsingTree(tree, id))?.firstOrNull()
 
-    private fun children(tree: Uri, id: String): List<Doc> =
+    /** The folder [id]'s contents; [path] is where it is, for the error if it's gone. */
+    private fun children(tree: Uri, id: String, path: List<String>): List<Doc> =
         query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, id))
+            ?: throw FolderException(FolderProblem.NotFound, path)
 
-    private fun query(uri: Uri): List<Doc> = try {
-        resolver.query(uri, COLUMNS, null, null, null)?.use { cursor ->
-            buildList { while (cursor.moveToNext()) add(Doc(cursor)) }
-        } ?: emptyList()
-    } catch (_: SecurityException) {
-        throw FolderException(FolderProblem.NeedsPermission)
-    } catch (_: FileNotFoundException) {
-        emptyList()
-    }
-
-    /** Up to [length] bytes from [offset]: by seeking where the provider allows it, else by skipping. */
-    private fun readRange(uri: Uri, offset: Long, length: Int): ByteArray {
-        resolver.openFileDescriptor(uri, "r")?.use { descriptor ->
-            FileInputStream(descriptor.fileDescriptor).use { input ->
-                val channel = input.channel
-                val seekable = runCatching { channel.position(offset) }.isSuccess
-                if (seekable) {
-                    val buffer = ByteBuffer.allocate(length)
-                    while (buffer.hasRemaining() && channel.read(buffer) > 0) Unit
-                    return buffer.array().copyOf(buffer.position())
+    /**
+     * The documents [uri] stands for, or null if there's nothing there. A cloud provider may first
+     * answer with what it has cached and say it's still loading the rest; then this waits (a while)
+     * for it to say it has, and asks again.
+     */
+    private fun query(uri: Uri): List<Doc>? {
+        val deadline = System.nanoTime() + LOADING_TIMEOUT_NANOS
+        while (true) {
+            val cursor = try {
+                resolver.query(uri, COLUMNS, null, null, null)
+            } catch (_: SecurityException) {
+                throw FolderException(FolderProblem.NeedsPermission)
+            } catch (_: FileNotFoundException) {
+                return null
+            } ?: throw FolderException(FolderProblem.FolderUnavailable) // The provider isn't running.
+            cursor.use {
+                val waitFor = deadline - System.nanoTime()
+                if (cursor.extras?.getBoolean(DocumentsContract.EXTRA_LOADING) != true || waitFor <= 0) {
+                    return buildList { while (cursor.moveToNext()) add(Doc(cursor)) }
                 }
+                val changed = CountDownLatch(1)
+                cursor.registerContentObserver(
+                    object : ContentObserver(null) {
+                        override fun onChange(selfChange: Boolean) = changed.countDown()
+                    },
+                )
+                changed.await(waitFor, TimeUnit.NANOSECONDS)
             }
         }
-        val input = resolver.openInputStream(uri) ?: throw FileNotFoundException()
-        return input.use {
-            it.skipFully(offset)
-            it.readUpTo(length)
+    }
+
+    /**
+     * Up to [length] bytes from [offset], and the file's size if the provider says it. Seeks where
+     * the provider allows it. Where it doesn't (it hands over a pipe), the file is read on from
+     * where the last piece ended, as the page reads pieces in order; else from the start again.
+     */
+    private fun readRange(uri: Uri, offset: Long, length: Int): Piece {
+        synchronized(streamingLock) {
+            streaming?.takeIf { it.uri == uri && it.position <= offset }?.let { return Piece(it.read(offset, length)) }
+        }
+        val descriptor = resolver.openFileDescriptor(uri, "r") ?: throw FileNotFoundException()
+        val size = descriptor.statSize.takeIf { it >= 0 }
+        val input = ParcelFileDescriptor.AutoCloseInputStream(descriptor)
+        val channel = input.channel
+        if (runCatching { channel.position(offset) }.isSuccess) {
+            input.use {
+                val buffer = ByteBuffer.allocate(length)
+                while (buffer.hasRemaining() && channel.read(buffer) > 0) Unit
+                return Piece(buffer.array().copyOf(buffer.position()), size)
+            }
+        }
+        synchronized(streamingLock) {
+            streaming?.close()
+            val stream = StreamingRead(uri, input)
+            streaming = stream
+            return Piece(stream.read(offset, length), size)
+        }
+    }
+
+    private class Piece(val bytes: ByteArray, val size: Long? = null)
+
+    /** A file read in order, [position] bytes in. Reading the end of it closes it. */
+    private inner class StreamingRead(val uri: Uri, private val input: InputStream) {
+        var position = 0L
+            private set
+
+        fun read(offset: Long, length: Int): ByteArray {
+            position += input.skipFully(offset - position)
+            val bytes = input.readUpTo(length)
+            position += bytes.size
+            if (bytes.size < length) close()
+            return bytes
+        }
+
+        fun close() {
+            runCatching { input.close() }
+            if (streaming === this) streaming = null
         }
     }
 
@@ -207,6 +278,7 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
         )
         const val GENERIC_TYPE = "application/octet-stream"
         const val MAX_FOUND = 256
+        val LOADING_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(15)
 
         fun foundKey(tree: Uri, path: List<String>) = "$tree\u0000${path.joinToString("/")}"
     }
@@ -219,18 +291,20 @@ private fun Cursor.string(column: String): String? = valueAt(column)?.let(::getS
 
 private fun Cursor.long(column: String): Long? = valueAt(column)?.let(::getLong)
 
-private fun InputStream.skipFully(count: Long) {
+/** Skips [count] bytes, or to the end; how many it skipped. */
+private fun InputStream.skipFully(count: Long): Long {
     var left = count
     while (left > 0) {
         val skipped = skip(left)
         if (skipped > 0) {
             left -= skipped
         } else if (read() == -1) {
-            return
+            break
         } else {
             left--
         }
     }
+    return count - left
 }
 
 private fun InputStream.readUpTo(length: Int): ByteArray {

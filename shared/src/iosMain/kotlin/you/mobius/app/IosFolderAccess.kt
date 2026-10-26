@@ -5,6 +5,7 @@ import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.BooleanVar
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCObjectVar
+import kotlinx.cinterop.ULongVar
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
@@ -109,7 +110,6 @@ internal class IosFolderAccess(private val presenter: () -> UIViewController?) :
     ) { root ->
         val url = root.at(path)
         if (url.isDirectory(path)) throw FolderException(FolderProblem.IsAFolder, path)
-        val size = url.entry().size ?: 0
         val handle = NSFileHandle.fileHandleForReadingFromURL(url, error = null)
             ?: throw FolderException(FolderProblem.CannotRead, path)
         // The methods with an error out-parameter: the older ones raise an Objective-C exception
@@ -117,12 +117,16 @@ internal class IosFolderAccess(private val presenter: () -> UIViewController?) :
         try {
             memScoped {
                 val error = alloc<ObjCObjectVar<NSError?>>()
-                val data = if (handle.seekToOffset(offset.coerceAtMost(size).toULong(), error.ptr)) {
+                // Some providers don't say a file's size; then the file's end does.
+                val size = url.entry().size ?: alloc<ULongVar>().let { end ->
+                    if (handle.seekToEndReturningOffset(end.ptr, error.ptr)) end.value.toLong() else null
+                }
+                val data = if (size != null && handle.seekToOffset(offset.coerceAtMost(size).toULong(), error.ptr)) {
                     handle.readDataUpToLength(length.toULong(), error.ptr)
                 } else {
                     null
                 }
-                if (error.value != null) throw FolderException(FolderProblem.CannotRead, path)
+                if (size == null || error.value != null) throw FolderException(FolderProblem.CannotRead, path)
                 FileBytes(size, data?.toByteArray() ?: ByteArray(0))
             }
         } finally {

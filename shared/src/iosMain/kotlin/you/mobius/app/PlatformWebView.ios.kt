@@ -208,7 +208,16 @@ private class NativeBridge(val origin: String, private val onSignOut: () -> Unit
                     offset = data?.get("offset").asDouble(),
                     length = data?.get("length").asDouble(),
                 )
-                scope.launch { respond(sharedFolders.handle(type, message)) }
+                // WebKit raises an exception, crashing the app, if a reply handler is dropped
+                // unanswered, as when close() cancels the request.
+                var replied = false
+                val reply = { result: String? ->
+                    if (!replied) {
+                        replied = true
+                        replyHandler(result, if (result == null) "Cancelled" else null)
+                    }
+                }
+                scope.launch { reply(sharedFolders.handle(type, message)) }.invokeOnCompletion { reply(null) }
             }
 
             else -> replyHandler(null, "Unknown message")
