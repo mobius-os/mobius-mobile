@@ -40,6 +40,11 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
     private val resolver: ContentResolver = context.contentResolver
     private var picking: CompletableDeferred<Uri?>? = null
 
+    /** Document ids found by [resolve], by [foundKey]; the most recently used few hundred. */
+    private val found = object : LinkedHashMap<String, String>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > MAX_FOUND
+    }
+
     // A tree URI doesn't go stale, so there is never a new location to report.
     override var onLocationRenewed: (old: String, new: String) -> Unit = { _, _ -> }
 
@@ -58,7 +63,7 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
         return withContext(Dispatchers.IO) {
             resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             val root = document(tree, DocumentsContract.getTreeDocumentId(tree))
-            PickedFolder(tree.toString(), root?.name ?: "Folder")
+            PickedFolder(tree.toString(), root?.name)
         }
     }
 
@@ -70,7 +75,7 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
     override fun list(location: String, path: List<String>): List<FolderEntry> {
         val tree = tree(location)
         val folder = resolve(tree, path)
-        if (!folder.isFolder) throw FolderException("wrong_kind", "\"${path.joinToString("/")}\" is a file.")
+        if (!folder.isFolder) throw FolderException(FolderProblem.IsAFile, path)
         return children(tree, folder.id).map { it.entry }
     }
 
@@ -79,12 +84,13 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
     override fun read(location: String, path: List<String>, offset: Long, length: Int): FileBytes {
         val tree = tree(location)
         val file = resolve(tree, path)
-        if (file.isFolder) throw FolderException("wrong_kind", "\"${path.joinToString("/")}\" is a folder.")
+        if (file.isFolder) throw FolderException(FolderProblem.IsAFolder, path)
         val uri = DocumentsContract.buildDocumentUriUsingTree(tree, file.id)
         val bytes = try {
             readRange(uri, offset, length)
         } catch (_: FileNotFoundException) {
-            throw notFound(path)
+            drop(tree, path)
+            throw FolderException(FolderProblem.NotFound, path)
         }
         return FileBytes(file.entry.size ?: (offset + bytes.size), bytes)
     }
@@ -97,22 +103,47 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
     private fun tree(location: String): Uri {
         val tree = Uri.parse(location)
         if (resolver.persistedUriPermissions.none { it.uri == tree && it.isReadPermission }) {
-            throw FolderException(
-                "needs_permission",
-                "The phone no longer lets the app open this folder. Pick it again.",
-            )
+            throw FolderException(FolderProblem.NeedsPermission)
         }
         return tree
     }
 
-    /** The document at [path] inside the picked folder, walking down one folder at a time. */
+    /**
+     * The document at [path] inside the picked folder. Found by walking down one folder at a time,
+     * listing each, so the document ids found are kept: the page reads a big file in many pieces,
+     * and lists a folder's subfolders one after another.
+     */
     private fun resolve(tree: Uri, path: List<String>): Doc {
-        var current = document(tree, DocumentsContract.getTreeDocumentId(tree)) ?: throw notFound(path)
+        known(tree, path)?.let { return it }
+        var current = document(tree, DocumentsContract.getTreeDocumentId(tree))
+            ?: throw FolderException(FolderProblem.NotFound, path)
         path.forEachIndexed { index, name ->
-            if (!current.isFolder) throw notFound(path.take(index + 1))
-            current = children(tree, current.id).firstOrNull { it.name == name } ?: throw notFound(path)
+            val at = path.take(index + 1)
+            if (!current.isFolder) throw FolderException(FolderProblem.NotFound, at)
+            current = known(tree, at)
+                ?: children(tree, current.id).firstOrNull { it.name == name }
+                ?: throw FolderException(FolderProblem.NotFound, path)
+            keep(tree, at, current.id)
         }
         return current
+    }
+
+    /** The document found at [path] before, if it's still there under that name. */
+    private fun known(tree: Uri, path: List<String>): Doc? {
+        if (path.isEmpty()) return null
+        val id = synchronized(found) { found[foundKey(tree, path)] } ?: return null
+        return document(tree, id)?.takeIf { it.name == path.last() } ?: run {
+            drop(tree, path)
+            null
+        }
+    }
+
+    private fun keep(tree: Uri, path: List<String>, id: String) {
+        synchronized(found) { found[foundKey(tree, path)] = id }
+    }
+
+    private fun drop(tree: Uri, path: List<String>) {
+        synchronized(found) { found.remove(foundKey(tree, path)) }
     }
 
     private fun document(tree: Uri, id: String): Doc? =
@@ -126,7 +157,7 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
             buildList { while (cursor.moveToNext()) add(Doc(cursor)) }
         } ?: emptyList()
     } catch (_: SecurityException) {
-        throw FolderException("needs_permission", "The phone no longer lets the app open this folder. Pick it again.")
+        throw FolderException(FolderProblem.NeedsPermission)
     } catch (_: FileNotFoundException) {
         emptyList()
     }
@@ -151,19 +182,18 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
         }
     }
 
-    private fun notFound(path: List<String>) =
-        FolderException("not_found", "Nothing is at \"${path.joinToString("/")}\" in this folder.")
-
+    /** A row of a document query. Columns are looked up by name: a provider may return them in its own order. */
     private class Doc(cursor: Cursor) {
-        val id: String = cursor.getString(0)
-        val name: String = cursor.getString(1) ?: id
-        val isFolder = cursor.getString(2) == Document.MIME_TYPE_DIR
+        val id: String = cursor.getString(cursor.getColumnIndexOrThrow(Document.COLUMN_DOCUMENT_ID))
+        val name: String = cursor.string(Document.COLUMN_DISPLAY_NAME) ?: id
+        private val mimeType = cursor.string(Document.COLUMN_MIME_TYPE)
+        val isFolder = mimeType == Document.MIME_TYPE_DIR
         val entry = FolderEntry(
             name = name,
             isFolder = isFolder,
-            size = if (isFolder || cursor.isNull(3)) null else cursor.getLong(3),
-            modified = if (isFolder || cursor.isNull(4)) null else cursor.getLong(4).takeIf { it > 0 },
-            type = if (isFolder) null else cursor.getString(2)?.takeIf { it != GENERIC_TYPE },
+            size = if (isFolder) null else cursor.long(Document.COLUMN_SIZE),
+            modified = if (isFolder) null else cursor.long(Document.COLUMN_LAST_MODIFIED)?.takeIf { it > 0 },
+            type = if (isFolder) null else mimeType?.takeIf { it != GENERIC_TYPE },
         )
     }
 
@@ -176,8 +206,18 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
             Document.COLUMN_LAST_MODIFIED,
         )
         const val GENERIC_TYPE = "application/octet-stream"
+        const val MAX_FOUND = 256
+
+        fun foundKey(tree: Uri, path: List<String>) = "$tree\u0000${path.joinToString("/")}"
     }
 }
+
+/** The index of [column] in this row, if the provider returned it and it has a value. */
+private fun Cursor.valueAt(column: String): Int? = getColumnIndex(column).takeIf { it >= 0 && !isNull(it) }
+
+private fun Cursor.string(column: String): String? = valueAt(column)?.let(::getString)
+
+private fun Cursor.long(column: String): Long? = valueAt(column)?.let(::getLong)
 
 private fun InputStream.skipFully(count: Long) {
     var left = count

@@ -4,6 +4,7 @@ import kotlin.io.encoding.Base64
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -11,6 +12,16 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.jetbrains.compose.resources.getString
+import you.mobius.app.resources.Res
+import you.mobius.app.resources.folder_cannot_keep
+import you.mobius.app.resources.folder_cannot_read
+import you.mobius.app.resources.folder_failed
+import you.mobius.app.resources.folder_is_a_file
+import you.mobius.app.resources.folder_is_a_folder
+import you.mobius.app.resources.folder_needs_permission
+import you.mobius.app.resources.folder_not_found
+import you.mobius.app.resources.folder_unnamed
 
 /** The `pickFolder` message: shows the system folder picker. */
 internal const val PICK_FOLDER = "pickFolder"
@@ -40,8 +51,8 @@ internal class FolderMessage(
     val length: Double? = null,
 )
 
-/** A folder the user just picked: where the platform can open it again, and its name. */
-internal class PickedFolder(val location: String, val name: String)
+/** A folder the user just picked: where the platform can open it again, and its name if it has one. */
+internal class PickedFolder(val location: String, val name: String?)
 
 /** A file or folder inside a shared folder. [size], [modified] (ms since the epoch) and [type] are for files. */
 internal class FolderEntry(
@@ -56,10 +67,53 @@ internal class FolderEntry(
 internal class FileBytes(val size: Long, val bytes: ByteArray)
 
 /**
- * What went wrong, for the page: `not_found`, `wrong_kind`, `needs_permission` (the app can no
- * longer open the folder, so the user has to pick it again) or `device_error`.
+ * What went wrong with a shared folder. [code] is what the page sees: `not_found`, `wrong_kind`,
+ * `needs_permission` (the app can no longer open the folder, so the user has to pick it again) or
+ * `device_error`; [FolderTexts] says it in the user's language.
  */
-internal class FolderException(val code: String, message: String) : Exception(message)
+internal enum class FolderProblem(val code: String) {
+    NotFound("not_found"),
+    IsAFile("wrong_kind"),
+    IsAFolder("wrong_kind"),
+    NeedsPermission("needs_permission"),
+
+    /** The phone couldn't list the folder, or open or read the file. */
+    CannotRead("device_error"),
+
+    /** The phone couldn't keep the right to open a folder the user just picked. */
+    CannotKeep("device_error"),
+
+    /** Anything else. */
+    Failed("device_error"),
+}
+
+/** A [problem] with the folder or file at [path] (the names inside the picked folder). */
+internal class FolderException(val problem: FolderProblem, val path: List<String> = emptyList()) :
+    Exception(problem.name)
+
+/** The text the page shows for shared folders, in the user's language. */
+internal interface FolderTexts {
+    /** What went wrong; [path] is "a/b.txt", or "" for the folder itself. */
+    suspend fun problem(problem: FolderProblem, path: String): String
+
+    /** The name of a picked folder the platform doesn't know the name of. */
+    suspend fun unnamedFolder(): String
+}
+
+/** [FolderTexts] from the app's string resources. */
+internal object ResourceFolderTexts : FolderTexts {
+    override suspend fun problem(problem: FolderProblem, path: String): String = when (problem) {
+        FolderProblem.NotFound -> getString(Res.string.folder_not_found, path)
+        FolderProblem.IsAFile -> getString(Res.string.folder_is_a_file, path)
+        FolderProblem.IsAFolder -> getString(Res.string.folder_is_a_folder, path)
+        FolderProblem.NeedsPermission -> getString(Res.string.folder_needs_permission)
+        FolderProblem.CannotRead -> getString(Res.string.folder_cannot_read, path)
+        FolderProblem.CannotKeep -> getString(Res.string.folder_cannot_keep)
+        FolderProblem.Failed -> getString(Res.string.folder_failed)
+    }
+
+    override suspend fun unnamedFolder(): String = getString(Res.string.folder_unnamed)
+}
 
 /**
  * The platform's side of shared folders. [pick] shows the system folder picker; the rest run on a
@@ -81,7 +135,8 @@ internal interface FolderAccess {
 
     /**
      * Called with the old and the new location when the platform had to replace a stale one (an
-     * iOS bookmark that still opens the folder but should be made again). Set by [SharedFolders].
+     * iOS bookmark that still opens the folder but should be made again). Set by [SharedFolders];
+     * it may be called from the background thread.
      */
     var onLocationRenewed: (old: String, new: String) -> Unit
 }
@@ -95,29 +150,37 @@ private const val IDS_KEY = "sharedFolders.ids"
  * Folders the user picked for the workspace page to read (`MobiusNative.pickFolder` and friends,
  * see [bridgeScript]). The page only ever sees an id; where the folder is stays in the app, until
  * the page forgets it. Files are only ever read, a piece at a time, when the page asks.
+ *
+ * Only [handle]'s caller's thread (the main thread) changes the store, so a renewal found while
+ * reading can't put back a folder the page forgot meanwhile.
  */
 internal class SharedFolders(
     private val access: FolderAccess,
     private val store: KeyValueStore,
     private val background: CoroutineDispatcher,
+    private val texts: FolderTexts = ResourceFolderTexts,
 ) {
+    /** Renewed locations from the background thread, saved by [handle] on its own. */
+    private val renewals = Channel<Pair<String, String>>(Channel.UNLIMITED)
+
     init {
-        access.onLocationRenewed = ::renew
+        access.onLocationRenewed = { old, new -> renewals.trySend(old to new) }
     }
 
     /** Handles one of [SHARED_FOLDER_MESSAGES] and returns the reply, as a JSON expression. */
     suspend fun handle(type: String, data: FolderMessage): String = try {
+        saveRenewals()
         when (type) {
             PICK_FOLDER -> pick()
             FORGET_FOLDER -> forget(data)
-            else -> withContext(background) { read(type, data) }
+            else -> withContext(background) { read(type, data) }.also { saveRenewals() }
         }.toString()
     } catch (error: CancellationException) {
         throw error
     } catch (error: FolderException) {
-        errorJs(error.code, error.message.orEmpty())
-    } catch (error: Exception) {
-        errorJs("device_error", error.message ?: "The phone could not open that.")
+        errorJs(error.problem.code, texts.problem(error.problem, error.path.joinToString("/")))
+    } catch (_: Exception) {
+        errorJs(FolderProblem.Failed.code, texts.problem(FolderProblem.Failed, ""))
     }
 
     private suspend fun pick(): JsonElement {
@@ -125,9 +188,10 @@ internal class SharedFolders(
         val id = newFolderId()
         store.putString(LOCATION_KEY_PREFIX + id, folder.location)
         saveIds(ids() + id)
+        val name = folder.name?.takeIf { it.isNotEmpty() } ?: texts.unnamedFolder()
         return buildJsonObject {
             put("id", id)
-            put("name", folder.name)
+            put("name", name)
         }
     }
 
@@ -143,9 +207,12 @@ internal class SharedFolders(
         return JsonNull
     }
 
-    /** Points every id that used [old] at [new]. */
-    private fun renew(old: String, new: String) {
-        ids().filter { locationOf(it) == old }.forEach { store.putString(LOCATION_KEY_PREFIX + it, new) }
+    /** Points every id that used an old location at its new one. */
+    private fun saveRenewals() {
+        while (true) {
+            val (old, new) = renewals.tryReceive().getOrNull() ?: return
+            ids().filter { locationOf(it) == old }.forEach { store.putString(LOCATION_KEY_PREFIX + it, new) }
+        }
     }
 
     private fun ids(): List<String> = store.getString(IDS_KEY)?.split(' ')?.filter { it.isNotEmpty() }.orEmpty()
@@ -155,8 +222,7 @@ internal class SharedFolders(
     }
 
     private fun read(type: String, data: FolderMessage): JsonElement {
-        val location = data.id?.let(::locationOf)
-            ?: throw FolderException("needs_permission", "The app no longer has this folder. Pick it again.")
+        val location = data.id?.let(::locationOf) ?: throw FolderException(FolderProblem.NeedsPermission)
         val path = folderPath(data.path ?: "")
         return when (type) {
             LIST_FOLDER -> buildJsonObject {
@@ -186,7 +252,7 @@ internal fun folderPath(path: String): List<String> {
     if (path.isEmpty()) return emptyList()
     val names = path.split('/')
     if (names.any { it.isEmpty() || it == "." || it == ".." || '\\' in it || '\u0000' in it }) {
-        throw FolderException("not_found", "\"$path\" is not a path inside this folder.")
+        throw FolderException(FolderProblem.NotFound, listOf(path))
     }
     return names
 }

@@ -5,11 +5,9 @@ import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.BooleanVar
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCObjectVar
-import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
-import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
 import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.Foundation.NSData
@@ -33,7 +31,8 @@ import platform.UIKit.UIViewController
 import platform.UniformTypeIdentifiers.UTType
 import platform.UniformTypeIdentifiers.UTTypeFolder
 import platform.darwin.NSObject
-import platform.posix.memcpy
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
 
 private val RESOURCE_KEYS = listOf(NSURLIsDirectoryKey, NSURLFileSizeKey, NSURLContentModificationDateKey)
 
@@ -44,38 +43,58 @@ private val RESOURCE_KEYS = listOf(NSURLIsDirectoryKey, NSURLFileSizeKey, NSURLC
  */
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 internal class IosFolderAccess(private val presenter: () -> UIViewController?) : FolderAccess {
-    /** The open picker's delegate, which UIKit holds only weakly. */
-    private var delegate: FolderPickerDelegate? = null
+    /** The picker on screen, with its delegate, which UIKit holds only weakly. */
+    private var open: OpenPicker? = null
 
     override var onLocationRenewed: (old: String, new: String) -> Unit = { _, _ -> }
 
     override suspend fun pick(): PickedFolder? {
-        val controller = presenter() ?: return null
         val url = suspendCancellableCoroutine<NSURL?> { continuation ->
-            // A page can't open two pickers at once, but settle any earlier request all the same.
-            delegate?.done?.invoke(null)
-            val picked = FolderPickerDelegate { url ->
-                delegate = null
+            val picker = UIDocumentPickerViewController(forOpeningContentTypes = listOf(UTTypeFolder), asCopy = false)
+            lateinit var opened: OpenPicker
+            opened = OpenPicker(picker) { url ->
+                if (open === opened) open = null
                 if (continuation.isActive) continuation.resume(url)
             }
-            delegate = picked
-            val picker = UIDocumentPickerViewController(forOpeningContentTypes = listOf(UTTypeFolder), asCopy = false)
-            picker.delegate = picked
-            controller.presentViewController(picker, animated = true, completion = null)
+            val earlier = open
+            open = opened
+            val show = {
+                val controller = presenter()
+                if (controller == null) {
+                    opened.done(null)
+                } else {
+                    controller.presentViewController(picker, animated = true, completion = null)
+                }
+            }
+            // A page can't open two pickers at once, but settle any earlier request all the same,
+            // and close its picker first: a screen can't show a second one over it.
+            if (earlier == null) {
+                show()
+            } else {
+                earlier.done(null)
+                earlier.close(show)
+            }
+            // The page went away (the web view closed): don't leave its picker on screen.
+            continuation.invokeOnCancellation {
+                dispatch_async(dispatch_get_main_queue()) {
+                    if (open === opened) open = null
+                    opened.close {}
+                }
+            }
         } ?: return null
-        val bookmark = url.bookmark() ?: throw FolderException("device_error", "The phone could not keep this folder.")
-        return PickedFolder(bookmark, url.lastPathComponent ?: "Folder")
+        val bookmark = url.bookmark() ?: throw FolderException(FolderProblem.CannotKeep)
+        return PickedFolder(bookmark, url.lastPathComponent)
     }
 
     override fun list(location: String, path: List<String>): List<FolderEntry> = inFolder(location) { root ->
         val url = root.at(path)
-        if (!url.isDirectory(path)) throw FolderException("wrong_kind", "\"${path.joinToString("/")}\" is a file.")
+        if (!url.isDirectory(path)) throw FolderException(FolderProblem.IsAFile, path)
         val children = NSFileManager.defaultManager.contentsOfDirectoryAtURL(
             url,
             includingPropertiesForKeys = RESOURCE_KEYS,
             options = 0u,
             error = null,
-        ) ?: throw FolderException("device_error", "The phone could not list \"${path.joinToString("/")}\".")
+        ) ?: throw FolderException(FolderProblem.CannotRead, path)
         children.filterIsInstance<NSURL>().map { it.entry() }
     }
 
@@ -89,10 +108,10 @@ internal class IosFolderAccess(private val presenter: () -> UIViewController?) :
         location,
     ) { root ->
         val url = root.at(path)
-        if (url.isDirectory(path)) throw FolderException("wrong_kind", "\"${path.joinToString("/")}\" is a folder.")
+        if (url.isDirectory(path)) throw FolderException(FolderProblem.IsAFolder, path)
         val size = url.entry().size ?: 0
         val handle = NSFileHandle.fileHandleForReadingFromURL(url, error = null)
-            ?: throw FolderException("device_error", "The phone could not open \"${path.joinToString("/")}\".")
+            ?: throw FolderException(FolderProblem.CannotRead, path)
         // The methods with an error out-parameter: the older ones raise an Objective-C exception
         // when reading fails (say, a cloud file that isn't downloaded), which crashes the app.
         try {
@@ -103,9 +122,7 @@ internal class IosFolderAccess(private val presenter: () -> UIViewController?) :
                 } else {
                     null
                 }
-                if (error.value != null) {
-                    throw FolderException("device_error", "The phone could not read \"${path.joinToString("/")}\".")
-                }
+                if (error.value != null) throw FolderException(FolderProblem.CannotRead, path)
                 FileBytes(size, data?.toByteArray() ?: ByteArray(0))
             }
         } finally {
@@ -117,10 +134,7 @@ internal class IosFolderAccess(private val presenter: () -> UIViewController?) :
     override fun release(location: String) = Unit
 
     private fun <T> inFolder(location: String, use: (NSURL) -> T): T {
-        val needsPermission = FolderException(
-            "needs_permission",
-            "The phone no longer lets the app open this folder. Pick it again.",
-        )
+        val needsPermission = FolderException(FolderProblem.NeedsPermission)
         val root = resolve(location) ?: throw needsPermission
         val scoped = root.startAccessingSecurityScopedResource()
         try {
@@ -173,7 +187,7 @@ private fun NSURL.at(path: List<String>): NSURL = path.fold(this) { url, name ->
 @OptIn(ExperimentalForeignApi::class)
 private fun NSURL.isDirectory(path: List<String>): Boolean {
     val values = resourceValuesForKeys(listOf(NSURLIsDirectoryKey), error = null)
-        ?: throw FolderException("not_found", "Nothing is at \"${path.joinToString("/")}\" in this folder.")
+        ?: throw FolderException(FolderProblem.NotFound, path)
     return values[NSURLIsDirectoryKey].asFlag()
 }
 
@@ -207,11 +221,21 @@ private fun Any?.asLong(): Long? = when (this) {
     else -> null
 }
 
-@OptIn(ExperimentalForeignApi::class)
-private fun NSData.toByteArray(): ByteArray {
-    val bytes = ByteArray(length.toInt())
-    if (bytes.isNotEmpty()) bytes.usePinned { memcpy(it.addressOf(0), this.bytes, length) }
-    return bytes
+/** A folder picker on screen; [done] settles its request. */
+private class OpenPicker(private val picker: UIDocumentPickerViewController, done: (NSURL?) -> Unit) {
+    private val delegate = FolderPickerDelegate(done)
+
+    init {
+        picker.delegate = delegate
+    }
+
+    fun done(url: NSURL?) = delegate.done(url)
+
+    /** Takes the picker off screen, if it's still there, then runs [then]. */
+    fun close(then: () -> Unit) {
+        val presenter = picker.presentingViewController ?: return then()
+        presenter.dismissViewControllerAnimated(true, completion = then)
+    }
 }
 
 private class FolderPickerDelegate(val done: (NSURL?) -> Unit) :

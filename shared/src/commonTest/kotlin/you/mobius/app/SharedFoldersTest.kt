@@ -38,8 +38,8 @@ class SharedFoldersTest {
         override suspend fun pick() = picked
 
         override fun list(location: String, path: List<String>): List<FolderEntry> {
-            if (location !in known) throw FolderException("needs_permission", "Pick it again")
-            if (path.isNotEmpty()) throw FolderException("not_found", "Nothing at ${path.joinToString("/")}")
+            if (location !in known) throw FolderException(FolderProblem.NeedsPermission)
+            if (path.isNotEmpty()) throw FolderException(FolderProblem.NotFound, path)
             return listOf(
                 FolderEntry(
                     "a.txt",
@@ -71,11 +71,16 @@ class SharedFoldersTest {
         }
     }
 
+    private object FakeTexts : FolderTexts {
+        override suspend fun problem(problem: FolderProblem, path: String) = "$problem at '$path'"
+        override suspend fun unnamedFolder() = "Unnamed"
+    }
+
     private val store = MemoryStore()
     private val access = FakeAccess()
 
     private fun folders(scheduler: kotlinx.coroutines.test.TestCoroutineScheduler) =
-        SharedFolders(access, store, StandardTestDispatcher(scheduler))
+        SharedFolders(access, store, StandardTestDispatcher(scheduler), FakeTexts)
 
     private fun parse(reply: String): JsonElement = Json.parseToJsonElement(reply)
 
@@ -135,8 +140,17 @@ class SharedFoldersTest {
     fun platformErrorsReachThePageAsCodes() = runTest {
         val folders = folders(testScheduler)
         val id = parse(folders.handle(PICK_FOLDER, FolderMessage())).jsonObject["id"]!!.jsonPrimitive.content
-        val reply = parse(folders.handle(LIST_FOLDER, FolderMessage(id = id, path = "missing"))).jsonObject
-        assertEquals("not_found", reply["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+        val reply = parse(folders.handle(LIST_FOLDER, FolderMessage(id = id, path = "trip/missing"))).jsonObject
+        val error = reply["error"]!!.jsonObject
+        assertEquals("not_found", error["code"]!!.jsonPrimitive.content)
+        assertEquals("NotFound at 'trip/missing'", error["message"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun aFolderWithoutANameGetsOne() = runTest {
+        access.picked = PickedFolder("tree://photos", null)
+        val picked = parse(folders(testScheduler).handle(PICK_FOLDER, FolderMessage())).jsonObject
+        assertEquals("Unnamed", picked["name"]!!.jsonPrimitive.content)
     }
 
     @Test
@@ -181,6 +195,18 @@ class SharedFoldersTest {
             assertTrue("entries" in listed, "$id still opens the folder")
         }
         assertEquals("tree://music", store.values["sharedFolder.$music"])
+    }
+
+    @Test
+    fun aRenewalDoesNotBringBackAForgottenFolder() = runTest {
+        val folders = folders(testScheduler)
+        val id = parse(folders.handle(PICK_FOLDER, FolderMessage())).jsonObject["id"]!!.jsonPrimitive.content
+        // A read on the background thread renews the bookmark, and before the renewal is saved, the
+        // page forgets the folder.
+        folders.handle(FORGET_FOLDER, FolderMessage(id = id))
+        access.onLocationRenewed("tree://photos", "bookmark://photos-renewed")
+        folders.handle(LIST_FOLDER, FolderMessage(id = id, path = ""))
+        assertTrue(store.values.isEmpty())
     }
 
     @Test

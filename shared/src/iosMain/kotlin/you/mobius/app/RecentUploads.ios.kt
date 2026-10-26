@@ -98,6 +98,6 @@ internal object RecentUploads {
 }
 
 @OptIn(ExperimentalForeignApi::class)
-private fun NSData.toByteArray(): ByteArray = ByteArray(length.toInt()).also { bytes ->
+internal fun NSData.toByteArray(): ByteArray = ByteArray(length.toInt()).also { bytes ->
     if (bytes.isNotEmpty()) bytes.usePinned { memcpy(it.addressOf(0), this.bytes, length) }
 }
