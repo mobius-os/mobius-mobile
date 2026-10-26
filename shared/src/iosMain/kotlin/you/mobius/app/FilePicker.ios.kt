@@ -336,4 +336,4 @@ internal class FilePicker {
     }
 }
 
-private fun UIViewController.topmost(): UIViewController = presentedViewController?.topmost() ?: this
+internal fun UIViewController.topmost(): UIViewController = presentedViewController?.topmost() ?: this

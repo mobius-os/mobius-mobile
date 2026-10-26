@@ -17,6 +17,11 @@ import kotlinx.cinterop.readValue
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.staticCFunction
 import kotlinx.cinterop.useContents
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.CoreGraphics.CGRectZero
 import platform.Foundation.NSNumber
@@ -83,7 +88,10 @@ actual fun PlatformWebView(url: String, onSignOut: () -> Unit, modifier: Modifie
             }
         },
         // The content controller holds the bridge strongly, and the bridge holds the web view.
-        onRelease = { it.configuration.userContentController.removeAllScriptMessageHandlers() },
+        onRelease = {
+            it.configuration.userContentController.removeAllScriptMessageHandlers()
+            nativeBridge?.close()
+        },
     )
 }
 
@@ -95,6 +103,12 @@ private class NativeBridge(val origin: String, private val onSignOut: () -> Unit
     WKScriptMessageHandlerWithReplyProtocol {
     private var webView: WKWebView? = null
     private val filePicker = FilePicker()
+    private val scope = MainScope()
+    private val sharedFolders = SharedFolders(
+        IosFolderAccess { webView?.window?.rootViewController?.topmost() },
+        UserDefaultsStore,
+        Dispatchers.IO,
+    )
 
     fun attachTo(webView: WKWebView) {
         this.webView = webView
@@ -111,6 +125,11 @@ private class NativeBridge(val origin: String, private val onSignOut: () -> Unit
             )
         }
         controller.addScriptMessageHandlerWithReply(this, contentWorld = WKContentWorld.pageWorld, name = BRIDGE_NAME)
+    }
+
+    /** Stops replying to the page's messages that are still running. */
+    fun close() {
+        scope.cancel()
     }
 
     fun dispatchTokenRefresh(token: String) {
@@ -143,7 +162,8 @@ private class NativeBridge(val origin: String, private val onSignOut: () -> Unit
             return
         }
         val respond = { result: String -> replyHandler(result, null) }
-        when (body["type"]) {
+        val type = body["type"] as? String ?: return replyHandler(null, "Unknown message")
+        when (type) {
             REGISTER_PUSH -> PushBridge.requestRegistration { token -> respond(pushRegistrationJs(token, PLATFORM)) }
 
             START_LOCATION -> {
@@ -178,6 +198,17 @@ private class NativeBridge(val origin: String, private val onSignOut: () -> Unit
                 )
                 val view = webView ?: return respond("null")
                 filePicker.pick(view, request, respond)
+            }
+
+            in SHARED_FOLDER_MESSAGES -> {
+                val data = body["data"] as? Map<*, *>
+                val message = FolderMessage(
+                    id = data?.get("id") as? String,
+                    path = data?.get("path") as? String,
+                    offset = data?.get("offset").asDouble(),
+                    length = data?.get("length").asDouble(),
+                )
+                scope.launch { respond(sharedFolders.handle(type, message)) }
             }
 
             else -> replyHandler(null, "Unknown message")

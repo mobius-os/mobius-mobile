@@ -89,6 +89,10 @@ class SharedCommonTest {
             override fun putString(key: String, value: String) {
                 values[key] = value
             }
+
+            override fun remove(key: String) {
+                values.remove(key)
+            }
         }
         store.saveRecentFiles(listOf(RecentFile("content://a", "tab\there\nnewline.pdf", "application/pdf")))
         assertEquals(

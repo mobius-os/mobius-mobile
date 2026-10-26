@@ -21,4 +21,8 @@ private class SharedPreferencesStore(private val prefs: SharedPreferences) : Key
     override fun putString(key: String, value: String) {
         prefs.edit { putString(key, value) }
     }
+
+    override fun remove(key: String) {
+        prefs.edit { remove(key) }
+    }
 }
