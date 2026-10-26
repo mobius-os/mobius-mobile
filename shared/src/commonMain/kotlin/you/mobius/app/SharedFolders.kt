@@ -17,15 +17,22 @@ import org.jetbrains.compose.resources.getString
 import you.mobius.app.resources.Res
 import you.mobius.app.resources.folder_cannot_keep
 import you.mobius.app.resources.folder_cannot_read
+import you.mobius.app.resources.folder_cannot_write
+import you.mobius.app.resources.folder_changed_during_move
+import you.mobius.app.resources.folder_exists
 import you.mobius.app.resources.folder_failed
 import you.mobius.app.resources.folder_is_a_file
 import you.mobius.app.resources.folder_is_a_folder
 import you.mobius.app.resources.folder_needs_permission
+import you.mobius.app.resources.folder_no_space
 import you.mobius.app.resources.folder_not_found
+import you.mobius.app.resources.folder_original_kept
+import you.mobius.app.resources.folder_read_only
+import you.mobius.app.resources.folder_too_large
 import you.mobius.app.resources.folder_unavailable
 import you.mobius.app.resources.folder_unnamed
 
-/** The `pickFolder` message: shows the system folder picker. */
+/** The `pickFolder` message: shows the system folder picker; its data has the `mode`, `read` or `edit`. */
 internal const val PICK_FOLDER = "pickFolder"
 
 /** The `listFolder` message; its data has the folder's `id` and a `path` inside it. */
@@ -40,10 +47,32 @@ internal const val READ_FOLDER_FILE = "readFolderFile"
 /** The `forgetFolder` message; its data has `id`. */
 internal const val FORGET_FOLDER = "forgetFolder"
 
-internal val SHARED_FOLDER_MESSAGES = setOf(PICK_FOLDER, LIST_FOLDER, FOLDER_ENTRY, READ_FOLDER_FILE, FORGET_FOLDER)
+/** The `writeFolderFile` message; its data has `id`, `path`, `data` (base64) and `overwrite`. */
+internal const val WRITE_FOLDER_FILE = "writeFolderFile"
+
+/** The `makeFolder` message; its data has `id` and `path`. */
+internal const val MAKE_FOLDER = "makeFolder"
+
+/** The `copyFolderFile` message; its data has `id`, `path` and `to`. */
+internal const val COPY_FOLDER_FILE = "copyFolderFile"
+
+/** The `moveFolderFile` message; its data has `id`, `path` and `to`. */
+internal const val MOVE_FOLDER_FILE = "moveFolderFile"
+
+/** The messages that change a folder, refused for one shared read only. */
+private val FOLDER_CHANGES = setOf(WRITE_FOLDER_FILE, MAKE_FOLDER, COPY_FOLDER_FILE, MOVE_FOLDER_FILE)
+
+internal val SHARED_FOLDER_MESSAGES =
+    setOf(PICK_FOLDER, LIST_FOLDER, FOLDER_ENTRY, READ_FOLDER_FILE, FORGET_FOLDER) + FOLDER_CHANGES
 
 /** The most one `readFolderFile` returns, as the web page reads files in pieces of at most this. */
 internal const val MAX_FOLDER_READ_BYTES = 4 * 1024 * 1024
+
+/** The most one `writeFolderFile` saves, as the web page writes at most this at a time. */
+internal const val MAX_FOLDER_WRITE_BYTES = 4 * 1024 * 1024
+
+/** The page's `mode` for a folder agents may change; any other is read only. */
+internal const val EDIT_MODE = "edit"
 
 /** The data of a shared folder message from the page; what a message doesn't use is null. */
 internal class FolderMessage(
@@ -51,10 +80,17 @@ internal class FolderMessage(
     val path: String? = null,
     val offset: Double? = null,
     val length: Double? = null,
+    val mode: String? = null,
+    val to: String? = null,
+    val data: String? = null,
+    val overwrite: Boolean? = null,
 )
 
-/** A folder the user just picked: where the platform can open it again, and its name if it has one. */
-internal class PickedFolder(val location: String, val name: String?)
+/**
+ * A folder the user just picked: where the platform can open it again, its name if it has one, and
+ * whether the app may change it (only asked for when the page wants to edit it).
+ */
+internal class PickedFolder(val location: String, val name: String?, val canWrite: Boolean = false)
 
 /** A file or folder inside a shared folder. [size], [modified] (ms since the epoch) and [type] are for files. */
 internal class FolderEntry(
@@ -70,8 +106,9 @@ internal class FileBytes(val size: Long, val bytes: ByteArray)
 
 /**
  * What went wrong with a shared folder. [code] is what the page sees: `not_found`, `wrong_kind`,
- * `needs_permission` (the app can no longer open the folder, so the user has to pick it again) or
- * `device_error`; [FolderTexts] says it in the user's language.
+ * `needs_permission` (the app can no longer open the folder, so the user has to pick it again),
+ * `device_error`, or for changes `exists`, `read_only`, `no_space`, `too_large`,
+ * `changed_during_move` or `original_kept`; [FolderTexts] says it in the user's language.
  */
 internal enum class FolderProblem(val code: String) {
     NotFound("not_found"),
@@ -87,6 +124,26 @@ internal enum class FolderProblem(val code: String) {
 
     /** The phone couldn't keep the right to open a folder the user just picked. */
     CannotKeep("device_error"),
+
+    /** Something is already where a new file or folder should go. */
+    Exists("exists"),
+
+    /** The page wants to change a folder the user shared read only. */
+    ReadOnly("read_only"),
+
+    NoSpace("no_space"),
+
+    /** More than [MAX_FOLDER_WRITE_BYTES] to write at once. */
+    TooLarge("too_large"),
+
+    /** The phone couldn't save the file, or make the folder. */
+    CannotWrite("device_error"),
+
+    /** A file moved by copying changed meanwhile, so the copy is made but the original is kept. */
+    ChangedDuringMove("changed_during_move"),
+
+    /** A file moved by copying couldn't be removed afterwards, so both are there now. */
+    OriginalKept("original_kept"),
 
     /** Anything else. */
     Failed("device_error"),
@@ -115,6 +172,13 @@ internal object ResourceFolderTexts : FolderTexts {
         FolderProblem.CannotRead -> getString(Res.string.folder_cannot_read, path)
         FolderProblem.FolderUnavailable -> getString(Res.string.folder_unavailable)
         FolderProblem.CannotKeep -> getString(Res.string.folder_cannot_keep)
+        FolderProblem.Exists -> getString(Res.string.folder_exists, path)
+        FolderProblem.ReadOnly -> getString(Res.string.folder_read_only)
+        FolderProblem.NoSpace -> getString(Res.string.folder_no_space)
+        FolderProblem.TooLarge -> getString(Res.string.folder_too_large)
+        FolderProblem.CannotWrite -> getString(Res.string.folder_cannot_write, path)
+        FolderProblem.ChangedDuringMove -> getString(Res.string.folder_changed_during_move, path)
+        FolderProblem.OriginalKept -> getString(Res.string.folder_original_kept, path)
         FolderProblem.Failed -> getString(Res.string.folder_failed)
     }
 
@@ -123,18 +187,37 @@ internal object ResourceFolderTexts : FolderTexts {
 
 /**
  * The platform's side of shared folders. [pick] shows the system folder picker; the rest run on a
- * background thread and may block. [path] is the names of the folders (and file) inside the picked
- * folder, already checked: none is empty, `.`, `..` or contains a slash.
+ * background thread and may block. [path] (and [copy]'s and [move]'s `to`) is the names of the
+ * folders (and file) inside the picked folder, already checked: none is empty, `.`, `..` or
+ * contains a slash, and for the changes there is at least one.
  */
 internal interface FolderAccess {
-    /** The folder the user picked, keeping the right to open it again later; null if cancelled. */
-    suspend fun pick(): PickedFolder?
+    /**
+     * The folder the user picked, keeping the right to open it again later, and to change it if
+     * [write]; null if cancelled.
+     */
+    suspend fun pick(write: Boolean): PickedFolder?
 
     fun list(location: String, path: List<String>): List<FolderEntry>
 
     fun entry(location: String, path: List<String>): FolderEntry
 
     fun read(location: String, path: List<String>, offset: Long, length: Int): FileBytes
+
+    /**
+     * Saves [bytes] as the file at [path], whose folder must be there; replaces a file already
+     * there only if [overwrite]. Whether the file is new.
+     */
+    fun write(location: String, path: List<String>, bytes: ByteArray, overwrite: Boolean): Boolean
+
+    /** Makes the folder at [path], whose parent must be there. Whether it's new (not there already). */
+    fun makeFolder(location: String, path: List<String>): Boolean
+
+    /** Copies the file at [path] to [to], where nothing may be yet. */
+    fun copy(location: String, path: List<String>, to: List<String>)
+
+    /** Moves (or renames) the file at [path] to [to], where nothing may be yet. */
+    fun move(location: String, path: List<String>, to: List<String>)
 
     /** Gives up the right to open the folder. */
     fun release(location: String)
@@ -149,13 +232,18 @@ internal interface FolderAccess {
 
 private const val LOCATION_KEY_PREFIX = "sharedFolder."
 
+/** Set to [EDIT_MODE] for an id agents may change; folders picked before there was editing have none. */
+private const val MODE_KEY_PREFIX = "sharedFolderMode."
+
 /** The ids the page holds, space-separated, so a folder's other ids can be found. */
 private const val IDS_KEY = "sharedFolders.ids"
 
 /**
- * Folders the user picked for the workspace page to read (`MobiusNative.pickFolder` and friends,
- * see [bridgeScript]). The page only ever sees an id; where the folder is stays in the app, until
- * the page forgets it. Files are only ever read, a piece at a time, when the page asks.
+ * Folders the user picked for the workspace page to read, and change if the user shared it with
+ * Read & edit (`MobiusNative.pickFolder` and friends, see [bridgeScript]). The page only ever sees
+ * an id; where the folder is stays in the app, until the page forgets it. Files are only ever read,
+ * a piece at a time, or changed, when the page asks; the app itself refuses changes to a folder
+ * shared read only. Which changes agents may make (not in the bin, not hidden names) is the page's.
  *
  * Only [handle]'s caller's thread (the main thread) changes the store, so a renewal found while
  * reading can't put back a folder the page forgot meanwhile.
@@ -184,8 +272,9 @@ internal class SharedFolders(
     suspend fun handle(type: String, data: FolderMessage): String = try {
         saveRenewals()
         when (type) {
-            PICK_FOLDER -> pick()
+            PICK_FOLDER -> pick(data)
             FORGET_FOLDER -> forget(data)
+            in FOLDER_CHANGES -> withContext(background) { change(type, data) }.also { saveRenewals() }
             else -> withContext(background) { read(type, data) }.also { saveRenewals() }
         }.toString()
     } catch (error: CancellationException) {
@@ -196,10 +285,12 @@ internal class SharedFolders(
         errorJs(FolderProblem.Failed.code, texts.problem(FolderProblem.Failed, ""))
     }
 
-    private suspend fun pick(): JsonElement {
+    private suspend fun pick(data: FolderMessage): JsonElement {
         picking++
         try {
-            val folder = access.pick() ?: return JsonNull
+            val folder = access.pick(write = data.mode == EDIT_MODE) ?: return JsonNull
+            // The folder's provider may not allow changes; then it's shared read only.
+            val edit = data.mode == EDIT_MODE && folder.canWrite
             val name = try {
                 (folder.name?.takeIf { it.isNotEmpty() } ?: texts.unnamedFolder())
                     .also { currentCoroutineContext().ensureActive() }
@@ -210,10 +301,12 @@ internal class SharedFolders(
             }
             val id = randomToken(FOLDER_ID_BYTES)
             store.putString(LOCATION_KEY_PREFIX + id, folder.location)
+            if (edit) store.putString(MODE_KEY_PREFIX + id, EDIT_MODE)
             saveIds(ids() + id)
             return buildJsonObject {
                 put("id", id)
                 put("name", name)
+                put("mode", if (edit) EDIT_MODE else "read")
             }
         } finally {
             if (--picking == 0) {
@@ -227,6 +320,7 @@ internal class SharedFolders(
         val id = data.id ?: return JsonNull
         val location = locationOf(id) ?: return JsonNull
         store.remove(LOCATION_KEY_PREFIX + id)
+        store.remove(MODE_KEY_PREFIX + id)
         saveIds(ids() - id)
         if (picking > 0) releaseAfterPicks += location else releaseUnlessUsed(location)
         return JsonNull
@@ -255,7 +349,7 @@ internal class SharedFolders(
     }
 
     private fun read(type: String, data: FolderMessage): JsonElement {
-        val location = data.id?.let(::locationOf) ?: throw FolderException(FolderProblem.NeedsPermission)
+        val location = locationOf(data)
         val path = folderPath(data.path ?: "")
         return when (type) {
             LIST_FOLDER -> buildJsonObject {
@@ -277,6 +371,41 @@ internal class SharedFolders(
             }
         }
     }
+
+    private fun change(type: String, data: FolderMessage): JsonElement {
+        val location = locationOf(data)
+        if (store.getString(MODE_KEY_PREFIX + data.id) != EDIT_MODE) throw FolderException(FolderProblem.ReadOnly)
+        val path = folderPath(data.path ?: "")
+        if (type == MAKE_FOLDER) {
+            // The picked folder itself is always there.
+            return buildJsonObject { put("created", path.isNotEmpty() && access.makeFolder(location, path)) }
+        }
+        if (path.isEmpty()) throw FolderException(FolderProblem.IsAFolder)
+        return when (type) {
+            WRITE_FOLDER_FILE -> {
+                val base64 = data.data ?: ""
+                // Checked before decoding too, so a huge message isn't decoded only to be refused.
+                if (base64.length > (MAX_FOLDER_WRITE_BYTES + 2) / 3 * 4) throw FolderException(FolderProblem.TooLarge)
+                val bytes = Base64.decode(base64)
+                if (bytes.size > MAX_FOLDER_WRITE_BYTES) throw FolderException(FolderProblem.TooLarge)
+                val created = access.write(location, path, bytes, overwrite = data.overwrite == true)
+                buildJsonObject {
+                    put("size", bytes.size)
+                    put("created", created)
+                }
+            }
+
+            else -> {
+                val to = folderPath(data.to ?: "")
+                if (to.isEmpty()) throw FolderException(FolderProblem.Exists)
+                if (type == COPY_FOLDER_FILE) access.copy(location, path, to) else access.move(location, path, to)
+                JsonNull
+            }
+        }
+    }
+
+    private fun locationOf(data: FolderMessage): String =
+        data.id?.let(::locationOf) ?: throw FolderException(FolderProblem.NeedsPermission)
 
     private fun locationOf(id: String): String? = store.getString(LOCATION_KEY_PREFIX + id)?.takeIf { it.isNotEmpty() }
 }

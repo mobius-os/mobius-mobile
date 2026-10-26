@@ -3,29 +3,41 @@ package you.mobius.app
 import kotlin.coroutines.resume
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.BooleanVar
+import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCObjectVar
 import kotlinx.cinterop.ULongVar
+import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
+import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
 import kotlinx.coroutines.suspendCancellableCoroutine
+import platform.Foundation.NSCocoaErrorDomain
 import platform.Foundation.NSData
+import platform.Foundation.NSDataWritingAtomic
+import platform.Foundation.NSDataWritingWithoutOverwriting
 import platform.Foundation.NSDate
 import platform.Foundation.NSError
 import platform.Foundation.NSFileHandle
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSFileNoSuchFileError
+import platform.Foundation.NSFileReadNoSuchFileError
+import platform.Foundation.NSFileWriteFileExistsError
+import platform.Foundation.NSFileWriteOutOfSpaceError
 import platform.Foundation.NSNumber
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLContentModificationDateKey
 import platform.Foundation.NSURLFileSizeKey
 import platform.Foundation.NSURLIsDirectoryKey
+import platform.Foundation.NSURLIsWritableKey
 import platform.Foundation.URLByAppendingPathComponent
 import platform.Foundation.base64EncodedStringWithOptions
 import platform.Foundation.create
 import platform.Foundation.fileHandleForReadingFromURL
 import platform.Foundation.timeIntervalSince1970
+import platform.Foundation.writeToURL
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
 import platform.UIKit.UIViewController
@@ -49,7 +61,7 @@ internal class IosFolderAccess(private val presenter: () -> UIViewController?) :
 
     override var onLocationRenewed: (old: String, new: String) -> Unit = { _, _ -> }
 
-    override suspend fun pick(): PickedFolder? {
+    override suspend fun pick(write: Boolean): PickedFolder? {
         val url = suspendCancellableCoroutine<NSURL?> { continuation ->
             val picker = UIDocumentPickerViewController(forOpeningContentTypes = listOf(UTTypeFolder), asCopy = false)
             lateinit var opened: OpenPicker
@@ -84,7 +96,7 @@ internal class IosFolderAccess(private val presenter: () -> UIViewController?) :
             }
         } ?: return null
         val bookmark = url.bookmark() ?: throw FolderException(FolderProblem.CannotKeep)
-        return PickedFolder(bookmark, url.lastPathComponent)
+        return PickedFolder(bookmark, url.lastPathComponent, write && url.isWritable())
     }
 
     override fun list(location: String, path: List<String>): List<FolderEntry> = inFolder(location) { root ->
@@ -131,6 +143,83 @@ internal class IosFolderAccess(private val presenter: () -> UIViewController?) :
             }
         } finally {
             handle.closeAndReturnError(null)
+        }
+    }
+
+    override fun write(location: String, path: List<String>, bytes: ByteArray, overwrite: Boolean): Boolean =
+        inFolder(location) { root ->
+            folderAt(root, path.dropLast(1))
+            val url = root.at(path)
+            val existed = when (url.kind()) {
+                null -> false
+                Kind.Folder -> throw FolderException(FolderProblem.IsAFolder, path)
+                Kind.File -> if (overwrite) true else throw FolderException(FolderProblem.Exists, path)
+            }
+            // Atomically: the old file stays whole until the new one is saved. Without overwriting, a
+            // file that appeared meanwhile is kept.
+            val options = if (existed) NSDataWritingAtomic else NSDataWritingWithoutOverwriting
+            changing(path) { error -> bytes.toNSData().writeToURL(url, options, error) }
+            !existed
+        }
+
+    override fun makeFolder(location: String, path: List<String>): Boolean = inFolder(location) { root ->
+        folderAt(root, path.dropLast(1))
+        val url = root.at(path)
+        when (url.kind()) {
+            Kind.Folder -> false
+
+            Kind.File -> throw FolderException(FolderProblem.IsAFile, path)
+
+            null -> {
+                changing(path) { error ->
+                    NSFileManager.defaultManager.createDirectoryAtURL(url, false, null, error)
+                }
+                true
+            }
+        }
+    }
+
+    override fun copy(location: String, path: List<String>, to: List<String>) = inFolder(location) { root ->
+        val (from, into) = fileAndFreeSpot(root, path, to)
+        changing(to) { error -> NSFileManager.defaultManager.copyItemAtURL(from, into, error) }
+    }
+
+    override fun move(location: String, path: List<String>, to: List<String>) = inFolder(location) { root ->
+        val (from, into) = fileAndFreeSpot(root, path, to)
+        changing(to) { error -> NSFileManager.defaultManager.moveItemAtURL(from, into, error) }
+    }
+
+    /** The file at [path], and [to], where nothing is yet, in a folder that is there. */
+    private fun fileAndFreeSpot(root: NSURL, path: List<String>, to: List<String>): Pair<NSURL, NSURL> {
+        val from = root.at(path)
+        when (from.kind()) {
+            null -> throw FolderException(FolderProblem.NotFound, path)
+            Kind.Folder -> throw FolderException(FolderProblem.IsAFolder, path)
+            Kind.File -> Unit
+        }
+        folderAt(root, to.dropLast(1))
+        val into = root.at(to)
+        if (into.kind() != null) throw FolderException(FolderProblem.Exists, to)
+        return from to into
+    }
+
+    private fun folderAt(root: NSURL, path: List<String>) {
+        if (!root.at(path).isDirectory(path)) throw FolderException(FolderProblem.IsAFile, path)
+    }
+
+    /** Runs a Foundation change at [path], which reports failure through its error out-parameter. */
+    private fun changing(path: List<String>, change: (CPointer<ObjCObjectVar<NSError?>>) -> Boolean) = memScoped {
+        val error = alloc<ObjCObjectVar<NSError?>>()
+        if (!change(error.ptr)) {
+            val problem = error.value?.takeIf { it.domain == NSCocoaErrorDomain }?.code?.let {
+                when (it) {
+                    NSFileWriteFileExistsError -> FolderProblem.Exists
+                    NSFileWriteOutOfSpaceError -> FolderProblem.NoSpace
+                    NSFileNoSuchFileError, NSFileReadNoSuchFileError -> FolderProblem.NotFound
+                    else -> null
+                }
+            }
+            throw FolderException(problem ?: FolderProblem.CannotWrite, path)
         }
     }
 
@@ -187,12 +276,35 @@ private fun NSURL.at(path: List<String>): NSURL = path.fold(this) { url, name ->
     url.URLByAppendingPathComponent(name) ?: url
 }
 
-/** Whether this is a folder; throws not_found if nothing is there. */
+private enum class Kind { File, Folder }
+
+/** What is here, or null if nothing is. */
 @OptIn(ExperimentalForeignApi::class)
-private fun NSURL.isDirectory(path: List<String>): Boolean {
-    val values = resourceValuesForKeys(listOf(NSURLIsDirectoryKey), error = null)
-        ?: throw FolderException(FolderProblem.NotFound, path)
-    return values[NSURLIsDirectoryKey].asFlag()
+private fun NSURL.kind(): Kind? {
+    val values = resourceValuesForKeys(listOf(NSURLIsDirectoryKey), error = null) ?: return null
+    return if (values[NSURLIsDirectoryKey].asFlag()) Kind.Folder else Kind.File
+}
+
+/** Whether this is a folder; throws not_found if nothing is there. */
+private fun NSURL.isDirectory(path: List<String>): Boolean =
+    (kind() ?: throw FolderException(FolderProblem.NotFound, path)) == Kind.Folder
+
+/** Whether the app may change this picked folder. */
+@OptIn(ExperimentalForeignApi::class)
+private fun NSURL.isWritable(): Boolean {
+    val scoped = startAccessingSecurityScopedResource()
+    try {
+        return resourceValuesForKeys(listOf(NSURLIsWritableKey), error = null)?.get(NSURLIsWritableKey).asFlag()
+    } finally {
+        if (scoped) stopAccessingSecurityScopedResource()
+    }
+}
+
+@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
+private fun ByteArray.toNSData(): NSData = if (isEmpty()) {
+    NSData()
+} else {
+    usePinned { NSData.create(bytes = it.addressOf(0), length = size.toULong()) }
 }
 
 @OptIn(ExperimentalForeignApi::class)

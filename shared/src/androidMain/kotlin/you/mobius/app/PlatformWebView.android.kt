@@ -253,6 +253,10 @@ private fun WebView.installNativeBridge(
                     path = data?.optStringOrNull("path"),
                     offset = data?.optNumber("offset"),
                     length = data?.optNumber("length"),
+                    mode = data?.optStringOrNull("mode"),
+                    to = data?.optStringOrNull("to"),
+                    data = data?.optStringOrNull("data"),
+                    overwrite = data?.optBoolean("overwrite"),
                 )
                 scope.launch { respond(sharedFolders.handle(type, message)) }
             }

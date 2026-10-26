@@ -34,7 +34,7 @@ class SharedFoldersTest {
 
     /** A picked folder "Photos" holding a.txt and the folder trip/. */
     private class FakeAccess : FolderAccess {
-        var picked: PickedFolder? = PickedFolder("tree://photos", "Photos")
+        var picked: PickedFolder? = PickedFolder("tree://photos", "Photos", canWrite = true)
         var known = setOf("tree://photos")
         val released = mutableListOf<String>()
         override var onLocationRenewed: (old: String, new: String) -> Unit = { _, _ -> }
@@ -47,7 +47,15 @@ class SharedFoldersTest {
         /** The page goes away just as the user picks. */
         var pageLeavesWhilePicking = false
 
-        override suspend fun pick(): PickedFolder? {
+        /** What the last pick asked for. */
+        var pickedToWrite: Boolean? = null
+
+        /** Each change made, as "op path [to]". */
+        val changes = mutableListOf<String>()
+        val written = mutableMapOf<String, ByteArray>()
+
+        override suspend fun pick(write: Boolean): PickedFolder? {
+            pickedToWrite = write
             open?.await()
             if (pageLeavesWhilePicking) currentCoroutineContext().cancel()
             return picked
@@ -80,6 +88,28 @@ class SharedFoldersTest {
                 content.size.toLong(),
                 content.copyOfRange(from, (from + length).coerceAtMost(content.size)),
             )
+        }
+
+        override fun write(location: String, path: List<String>, bytes: ByteArray, overwrite: Boolean): Boolean {
+            val name = path.joinToString("/")
+            val exists = name == "a.txt" || name in written
+            if (exists && !overwrite) throw FolderException(FolderProblem.Exists, path)
+            changes += "write $name"
+            written[name] = bytes
+            return !exists
+        }
+
+        override fun makeFolder(location: String, path: List<String>): Boolean {
+            changes += "mkdir ${path.joinToString("/")}"
+            return path != listOf("trip")
+        }
+
+        override fun copy(location: String, path: List<String>, to: List<String>) {
+            changes += "copy ${path.joinToString("/")} ${to.joinToString("/")}"
+        }
+
+        override fun move(location: String, path: List<String>, to: List<String>) {
+            changes += "move ${path.joinToString("/")} ${to.joinToString("/")}"
         }
 
         override fun release(location: String) {
@@ -248,6 +278,109 @@ class SharedFoldersTest {
         access.pageLeavesWhilePicking = true
         launch { folders.handle(PICK_FOLDER, FolderMessage()) }.join()
         assertEquals(listOf("tree://photos"), access.released)
+        assertTrue(store.values.isEmpty())
+    }
+
+    private suspend fun SharedFolders.pickId(mode: String? = null) =
+        parse(handle(PICK_FOLDER, FolderMessage(mode = mode))).jsonObject["id"]!!.jsonPrimitive.content
+
+    private fun errorCode(reply: String) = parse(reply).jsonObject["error"]!!.jsonObject["code"]!!.jsonPrimitive.content
+
+    @Test
+    fun aFolderIsReadOnlyUnlessPickedToEdit() = runTest {
+        val folders = folders(testScheduler)
+        val picked = parse(folders.handle(PICK_FOLDER, FolderMessage())).jsonObject
+        assertEquals(false, access.pickedToWrite)
+        assertEquals("read", picked["mode"]!!.jsonPrimitive.content)
+        val id = picked["id"]!!.jsonPrimitive.content
+        listOf(
+            FolderMessage(id, "b.txt", data = "aGk="),
+            FolderMessage(id, "new"),
+            FolderMessage(id, "a.txt", to = "b.txt"),
+        ).zip(listOf(WRITE_FOLDER_FILE, MAKE_FOLDER, MOVE_FOLDER_FILE)).forEach { (message, type) ->
+            assertEquals("read_only", errorCode(folders.handle(type, message)), type)
+        }
+        assertEquals(emptyList(), access.changes)
+    }
+
+    @Test
+    fun aFolderItsProviderWontLetChangeIsReadOnly() = runTest {
+        access.picked = PickedFolder("tree://photos", "Photos", canWrite = false)
+        val folders = folders(testScheduler)
+        val picked = parse(folders.handle(PICK_FOLDER, FolderMessage(mode = EDIT_MODE))).jsonObject
+        assertEquals(true, access.pickedToWrite)
+        assertEquals("read", picked["mode"]!!.jsonPrimitive.content)
+        val id = picked["id"]!!.jsonPrimitive.content
+        assertEquals("read_only", errorCode(folders.handle(MAKE_FOLDER, FolderMessage(id, "new"))))
+    }
+
+    @Test
+    fun anEditableFolderTakesChanges() = runTest {
+        val folders = folders(testScheduler)
+        val picked = parse(folders.handle(PICK_FOLDER, FolderMessage(mode = EDIT_MODE))).jsonObject
+        assertEquals("edit", picked["mode"]!!.jsonPrimitive.content)
+        val id = picked["id"]!!.jsonPrimitive.content
+
+        val written = parse(
+            folders.handle(WRITE_FOLDER_FILE, FolderMessage(id, "trip/b.txt", data = "aGk=")),
+        ).jsonObject
+        assertEquals("2", written["size"]!!.jsonPrimitive.content)
+        assertEquals("true", written["created"]!!.jsonPrimitive.content)
+        assertEquals("hi", access.written["trip/b.txt"]!!.decodeToString())
+
+        assertEquals("exists", errorCode(folders.handle(WRITE_FOLDER_FILE, FolderMessage(id, "a.txt", data = ""))))
+        val replaced = parse(
+            folders.handle(WRITE_FOLDER_FILE, FolderMessage(id, "a.txt", data = "", overwrite = true)),
+        ).jsonObject
+        assertEquals("false", replaced["created"]!!.jsonPrimitive.content)
+
+        val made = parse(folders.handle(MAKE_FOLDER, FolderMessage(id, "trip"))).jsonObject
+        assertEquals("false", made["created"]!!.jsonPrimitive.content)
+        // The picked folder itself is never made.
+        parse(folders.handle(MAKE_FOLDER, FolderMessage(id, ""))).jsonObject
+
+        assertEquals(JsonNull, parse(folders.handle(COPY_FOLDER_FILE, FolderMessage(id, "a.txt", to = "bin/a.txt"))))
+        assertEquals(JsonNull, parse(folders.handle(MOVE_FOLDER_FILE, FolderMessage(id, "a.txt", to = "c.txt"))))
+        assertEquals(
+            listOf(
+                "write trip/b.txt",
+                "write a.txt",
+                "mkdir trip",
+                "copy a.txt bin/a.txt",
+                "move a.txt c.txt",
+            ),
+            access.changes,
+        )
+    }
+
+    @Test
+    fun changesStayInsideTheFolder() = runTest {
+        val folders = folders(testScheduler)
+        val id = folders.pickId(EDIT_MODE)
+        assertEquals("wrong_kind", errorCode(folders.handle(WRITE_FOLDER_FILE, FolderMessage(id, "", data = ""))))
+        assertEquals("not_found", errorCode(folders.handle(WRITE_FOLDER_FILE, FolderMessage(id, "../x", data = ""))))
+        assertEquals("not_found", errorCode(folders.handle(MOVE_FOLDER_FILE, FolderMessage(id, "a.txt", to = "../a"))))
+        assertEquals("exists", errorCode(folders.handle(MOVE_FOLDER_FILE, FolderMessage(id, "a.txt", to = ""))))
+        assertEquals(emptyList(), access.changes)
+    }
+
+    @Test
+    fun writesAreCapped() = runTest {
+        val folders = folders(testScheduler)
+        val id = folders.pickId(EDIT_MODE)
+        val tooMuch = "A".repeat((MAX_FOLDER_WRITE_BYTES + 3) / 3 * 4)
+        assertEquals(
+            "too_large",
+            errorCode(folders.handle(WRITE_FOLDER_FILE, FolderMessage(id, "b.bin", data = tooMuch))),
+        )
+        assertEquals(emptyList(), access.changes)
+    }
+
+    @Test
+    fun forgettingAnEditableFolderForgetsItsMode() = runTest {
+        val folders = folders(testScheduler)
+        val id = folders.pickId(EDIT_MODE)
+        folders.handle(FORGET_FOLDER, FolderMessage(id = id))
         assertTrue(store.values.isEmpty())
     }
 
