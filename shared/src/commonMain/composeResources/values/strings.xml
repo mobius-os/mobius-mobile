@@ -37,4 +37,17 @@
     <string name="recent_files_empty">Files you upload will show up here.</string>
     <string name="selected">Selected</string>
     <string name="search_recent_files">Search recent files</string>
+
+    <!-- Shared folders: what the workspace page shows when it can't use a folder the user shared
+         from the phone. %1$s is a path inside the folder, such as "trip/day 1.jpg". -->
+    <string name="folder_not_found">Nothing is at “%1$s” in this folder.</string>
+    <string name="folder_is_a_file">“%1$s” is a file.</string>
+    <string name="folder_is_a_folder">“%1$s” is a folder.</string>
+    <string name="folder_needs_permission">The phone no longer lets the app open this folder. Pick it again.</string>
+    <string name="folder_cannot_read">The phone couldn't read “%1$s”.</string>
+    <string name="folder_unavailable">The phone can't open this folder right now. Check that its storage or app is available.</string>
+    <string name="folder_cannot_keep">The phone couldn't keep this folder.</string>
+    <string name="folder_failed">The phone couldn't open that.</string>
+    <!-- The name of a shared folder whose real name the phone doesn't say -->
+    <string name="folder_unnamed">Folder</string>
 </resources>

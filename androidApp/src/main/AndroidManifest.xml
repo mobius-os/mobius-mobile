@@ -12,8 +12,12 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Mobius">
         <!-- singleTask: a tapped notification and the sign-in redirect reach the running activity
-             through onNewIntent. -->
+             through onNewIntent. configChanges: rotating, resizing or switching dark mode doesn't
+             recreate the activity, which would reload the workspace and lose what's on it, such as
+             an open system picker's answer. Compose lays out again for the new size by itself, and
+             the app is always dark. -->
         <activity
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:exported="true"
             android:launchMode="singleTask"
             android:name=".MainActivity">

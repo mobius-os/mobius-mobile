@@ -24,6 +24,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -34,10 +35,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
 
@@ -80,6 +84,10 @@ actual fun PlatformWebView(url: String, onSignOut: () -> Unit, modifier: Modifie
     }
     val currentRequestLocationStart by rememberUpdatedState(requestLocationStart)
     val fileChooser = rememberFileChooser()
+    val folderAccess = rememberFolderAccess()
+    val store = rememberKeyValueStore()
+    val sharedFolders = remember(folderAccess, store) { SharedFolders(folderAccess, store, Dispatchers.IO) }
+    val scope = rememberCoroutineScope()
 
     // Foreground tracking, while the app is on screen. LocationService does background tracking.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -153,6 +161,8 @@ actual fun PlatformWebView(url: String, onSignOut: () -> Unit, modifier: Modifie
                                 origin,
                                 startLocation = { options, done -> currentRequestLocationStart(options, done) },
                                 signOut = { currentOnSignOut() },
+                                sharedFolders = sharedFolders,
+                                scope = scope,
                             )
                         }
                         loadUrl(startUrl)
@@ -195,6 +205,8 @@ private fun WebView.installNativeBridge(
     origin: String,
     startLocation: (LocationOptions, (LocationStart) -> Unit) -> Unit,
     signOut: () -> Unit,
+    sharedFolders: SharedFolders,
+    scope: CoroutineScope,
 ) {
     // Both are in every WebView from the last several years; without them there's no bridge.
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
@@ -208,7 +220,7 @@ private fun WebView.installNativeBridge(
         if (!isMainFrame || request == null) return@addWebMessageListener
         val id = request.optInt("id")
         val respond = { result: String -> reply.postMessage("""{"id":$id,"result":$result}""") }
-        when (request.optString("type")) {
+        when (val type = request.optString("type")) {
             REGISTER_PUSH -> PushBridge.requestRegistration { token -> respond(pushRegistrationJs(token, PLATFORM)) }
 
             START_LOCATION -> {
@@ -233,12 +245,25 @@ private fun WebView.installNativeBridge(
                 respond("null")
                 signOut()
             }
+
+            in SHARED_FOLDER_MESSAGES -> {
+                val data = request.optJSONObject("data")
+                val message = FolderMessage(
+                    id = data?.optStringOrNull("id"),
+                    path = data?.optStringOrNull("path"),
+                    offset = data?.optNumber("offset"),
+                    length = data?.optNumber("length"),
+                )
+                scope.launch { respond(sharedFolders.handle(type, message)) }
+            }
         }
     }
     WebViewCompat.addDocumentStartJavaScript(this, bridgeScript(origin, AndroidPost), allowedOrigins)
 }
 
 private fun JSONObject.optNumber(name: String): Double? = if (isNull(name)) null else optDouble(name)
+
+private fun JSONObject.optStringOrNull(name: String): String? = if (isNull(name)) null else optString(name)
 
 private fun WebView.canGoBackWithinSite(): Boolean {
     val history = copyBackForwardList()

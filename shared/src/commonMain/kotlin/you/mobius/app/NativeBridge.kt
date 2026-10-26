@@ -40,6 +40,18 @@ private const val DELIVER_LOCATION = "__mobiusDeliverLocation"
  *
  * // Call when the user signs out: the app signs out too and closes the workspace for its start screen.
  * await MobiusNative.signOut()
+ *
+ * // Shared folders, read only. pickFolder shows the system folder picker and resolves with
+ * // { id, name }, or null if cancelled; the app can open the folder again by its id, also after
+ * // a restart, until forgetFolder. path is "" for the folder itself, or "a/b.txt" inside it.
+ * // Each resolves with an { error: { code, message } } instead when it fails; code is
+ * // "not_found", "wrong_kind", "needs_permission" (pick the folder again) or "device_error".
+ * await MobiusNative.pickFolder()
+ * await MobiusNative.listFolder(id, path)  // { entries: [{ name, kind: "file" | "folder", size, modified, type }] }
+ * await MobiusNative.folderEntry(id, path)  // { name, kind, size, modified, type }; files only have the last three
+ * // { size, data }: data is base64, of at most length bytes (default and most: 4 MB); fewer at the end.
+ * await MobiusNative.readFolderFile(id, path, offset, length)
+ * await MobiusNative.forgetFolder(id)  // null
  * ```
  *
  * The user stopping location in the app (by leaving the workspace) ends tracking too.
@@ -73,6 +85,13 @@ internal fun bridgeScript(origin: String, post: String): String =
         },
         stopLocation: () => post(${jsString(STOP_LOCATION)}),
         signOut: () => post(${jsString(SIGN_OUT)}),
+        pickFolder: () => post(${jsString(PICK_FOLDER)}),
+        listFolder: (id, path = "") => post(${jsString(LIST_FOLDER)}, { id: String(id), path: String(path) }),
+        folderEntry: (id, path = "") => post(${jsString(FOLDER_ENTRY)}, { id: String(id), path: String(path) }),
+        readFolderFile: (id, path, offset = 0, length) => post(${jsString(READ_FOLDER_FILE)}, {
+          id: String(id), path: String(path), offset: number(offset), length: number(length),
+        }),
+        forgetFolder: (id) => post(${jsString(FORGET_FOLDER)}, { id: String(id) }),
       });
     })();
     """.trimIndent()
