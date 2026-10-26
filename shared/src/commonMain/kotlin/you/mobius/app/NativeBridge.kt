@@ -41,17 +41,29 @@ private const val DELIVER_LOCATION = "__mobiusDeliverLocation"
  * // Call when the user signs out: the app signs out too and closes the workspace for its start screen.
  * await MobiusNative.signOut()
  *
- * // Shared folders, read only. pickFolder shows the system folder picker and resolves with
- * // { id, name }, or null if cancelled; the app can open the folder again by its id, also after
- * // a restart, until forgetFolder. path is "" for the folder itself, or "a/b.txt" inside it.
+ * // Shared folders. pickFolder shows the system folder picker and resolves with { id, name, mode },
+ * // or null if cancelled; the app can open the folder again by its id, also after a restart, until
+ * // forgetFolder. mode is "edit" only if asked for and the folder's provider allows changes; else
+ * // "read", and the app refuses changes. path is "" for the folder itself, or "a/b.txt" inside it.
  * // Each resolves with an { error: { code, message } } instead when it fails; code is
- * // "not_found", "wrong_kind", "needs_permission" (pick the folder again) or "device_error".
- * await MobiusNative.pickFolder()
+ * // "not_found", "wrong_kind", "needs_permission" (pick the folder again) or "device_error", and
+ * // for changes also "exists", "read_only", "no_space", "too_large", "changed_during_move" (a move
+ * // by copying: the copy is made, the original kept), "changed_during_write" (the file to replace
+ * // isn't the expected version: nothing written) or "original_kept" (both are there).
+ * await MobiusNative.pickFolder({ mode: "read" | "edit" })  // mode defaults to "read"
  * await MobiusNative.listFolder(id, path)  // { entries: [{ name, kind: "file" | "folder", size, modified, type }] }
  * await MobiusNative.folderEntry(id, path)  // { name, kind, size, modified, type }; files only have the last three
  * // { size, data }: data is base64, of at most length bytes (default and most: 4 MB); fewer at the end.
  * await MobiusNative.readFolderFile(id, path, offset, length)
  * await MobiusNative.forgetFolder(id)  // null
+ * // Changes, in a folder picked with mode "edit". data is base64, of at most 4 MB; an existing file
+ * // is replaced only with overwrite: true, and with expected: { size, modified } (as folderEntry
+ * // gave them) only if it still has them. The folder a file or folder goes in must be there.
+ * await MobiusNative.writeFolderFile(id, path, data, { overwrite, expected })  // { size, created }
+ * await MobiusNative.makeFolder(id, path)  // { created }: false if it was there already
+ * // Files only; nothing may be at `to` yet.
+ * await MobiusNative.copyFolderFile(id, path, to)  // null
+ * await MobiusNative.moveFolderFile(id, path, to)  // null
  * ```
  *
  * The user stopping location in the app (by leaving the workspace) ends tracking too.
@@ -85,13 +97,28 @@ internal fun bridgeScript(origin: String, post: String): String =
         },
         stopLocation: () => post(${jsString(STOP_LOCATION)}),
         signOut: () => post(${jsString(SIGN_OUT)}),
-        pickFolder: () => post(${jsString(PICK_FOLDER)}),
+        pickFolder: (options = {}) => post(${jsString(PICK_FOLDER)}, {
+          mode: options?.mode === ${jsString(EDIT_MODE)} ? ${jsString(EDIT_MODE)} : "read",
+        }),
         listFolder: (id, path = "") => post(${jsString(LIST_FOLDER)}, { id: String(id), path: String(path) }),
         folderEntry: (id, path = "") => post(${jsString(FOLDER_ENTRY)}, { id: String(id), path: String(path) }),
         readFolderFile: (id, path, offset = 0, length) => post(${jsString(READ_FOLDER_FILE)}, {
           id: String(id), path: String(path), offset: number(offset), length: number(length),
         }),
         forgetFolder: (id) => post(${jsString(FORGET_FOLDER)}, { id: String(id) }),
+        writeFolderFile: (id, path, data, options = {}) => post(${jsString(WRITE_FOLDER_FILE)}, {
+          id: String(id), path: String(path), data: String(data), overwrite: options?.overwrite === true,
+          ...(options?.expected ? {
+            ifUnchanged: true, size: number(options.expected.size), modified: number(options.expected.modified),
+          } : {}),
+        }),
+        makeFolder: (id, path) => post(${jsString(MAKE_FOLDER)}, { id: String(id), path: String(path) }),
+        copyFolderFile: (id, path, to) => post(${jsString(COPY_FOLDER_FILE)}, {
+          id: String(id), path: String(path), to: String(to),
+        }),
+        moveFolderFile: (id, path, to) => post(${jsString(MOVE_FOLDER_FILE)}, {
+          id: String(id), path: String(path), to: String(to),
+        }),
       });
     })();
     """.trimIndent()

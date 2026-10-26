@@ -48,6 +48,15 @@
     <string name="folder_unavailable">The phone can't open this folder right now. Check that its storage or app is available.</string>
     <string name="folder_cannot_keep">The phone couldn't keep this folder.</string>
     <string name="folder_failed">The phone couldn't open that.</string>
+    <!-- When an agent changes a folder shared with Read & edit -->
+    <string name="folder_exists">Something is already at “%1$s”.</string>
+    <string name="folder_read_only">This folder is shared as Read only.</string>
+    <string name="folder_no_space">The phone is out of space.</string>
+    <string name="folder_too_large">Write at most 4 MB at a time.</string>
+    <string name="folder_cannot_write">The phone couldn't save “%1$s”.</string>
+    <string name="folder_changed_during_move">“%1$s” changed while it was moved. The copy is at the new place and the original was kept.</string>
+    <string name="folder_changed_during_write">“%1$s” changed since it was read, so it wasn't replaced. Read it again first.</string>
+    <string name="folder_original_kept">The copy is at the new place, but “%1$s” couldn't be removed, so both are there now.</string>
     <!-- The name of a shared folder whose real name the phone doesn't say -->
     <string name="folder_unnamed">Folder</string>
 </resources>

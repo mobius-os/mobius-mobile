@@ -9,6 +9,9 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import android.system.ErrnoException
+import android.system.OsConstants
+import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
@@ -16,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
@@ -36,8 +40,8 @@ internal fun rememberFolderAccess(): AndroidFolderAccess {
 
 /**
  * Shared folders through Android's document providers: the user picks a folder with the system
- * picker, and the app keeps a read permission for it (which survives restarts) until it's released.
- * A location is the folder's tree URI.
+ * picker, and the app keeps a read permission for it (which survives restarts), and a write one if
+ * agents may change it, until it's released. A location is the folder's tree URI.
  */
 internal class AndroidFolderAccess(context: Context) : FolderAccess {
     lateinit var launcher: ActivityResultLauncher<Uri?>
@@ -56,7 +60,7 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
     // A tree URI doesn't go stale, so there is never a new location to report.
     override var onLocationRenewed: (old: String, new: String) -> Unit = { _, _ -> }
 
-    override suspend fun pick(): PickedFolder? {
+    override suspend fun pick(write: Boolean): PickedFolder? {
         // A page can't open two pickers at once, but settle any earlier request all the same.
         picking?.complete(null)
         val result = CompletableDeferred<Uri?>()
@@ -71,9 +75,11 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
         // Not cancellable once the permission is taken: SharedFolders gives it up again when the
         // page went away meanwhile, but only if it learns of the folder.
         return withContext(Dispatchers.IO + NonCancellable) {
-            resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            // The picker grants writing too, but a provider may not; then the folder is read only.
+            val canWrite = write && runCatching { resolver.takePersistableUriPermission(tree, READ_WRITE) }.isSuccess
+            if (!canWrite) resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             val root = document(tree, DocumentsContract.getTreeDocumentId(tree))
-            PickedFolder(tree.toString(), root?.name)
+            PickedFolder(tree.toString(), root?.name, canWrite && root?.canCreate == true)
         }
     }
 
@@ -95,7 +101,7 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
         val tree = tree(location)
         val file = resolve(tree, path)
         if (file.isFolder) throw FolderException(FolderProblem.IsAFolder, path)
-        val uri = DocumentsContract.buildDocumentUriUsingTree(tree, file.id)
+        val uri = documentUri(tree, file.id)
         val piece = try {
             readRange(uri, offset, length)
         } catch (_: FileNotFoundException) {
@@ -105,18 +111,263 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
         return FileBytes(file.entry.size ?: piece.size ?: (offset + piece.bytes.size), piece.bytes)
     }
 
-    override fun release(location: String) {
-        resolver.releasePersistableUriPermission(Uri.parse(location), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    override fun write(
+        location: String,
+        path: List<String>,
+        bytes: ByteArray,
+        overwrite: Boolean,
+        expected: FileVersion?,
+    ): Boolean {
+        val tree = tree(location, write = true)
+        val folder = folderAt(tree, path.dropLast(1))
+        val old = childAt(tree, folder, path)
+        if (old != null) {
+            if (old.isFolder) throw FolderException(FolderProblem.IsAFolder, path)
+            if (!overwrite) throw FolderException(FolderProblem.Exists, path)
+            // Looked up just now; the provider has no write-if-unchanged, so this is as close as it gets.
+            if (expected != null && !expected.matches(old.entry)) {
+                throw FolderException(FolderProblem.ChangedDuringWrite, path)
+            }
+        }
+        if (old != null) {
+            replace(tree, folder, old, path, bytes, expected)
+            return false
+        }
+        val uri = create(tree, folder, path, mimeTypeOf(path.last()))
+        try {
+            writeBytes(uri, path, bytes)
+        } catch (error: FolderException) {
+            remove(tree, path, uri)
+            throw error
+        }
+        return true
     }
 
-    /** The folder's tree URI, if the app may still read it. */
-    private fun tree(location: String): Uri {
+    /**
+     * Replaces [old], at [path] in [folder], with [bytes] so that a failed write can't leave it cut
+     * short, as iOS's atomic write doesn't: the bytes go to a hidden file next to it first, which
+     * then takes its name. The old file is renamed away until then, so if the app is stopped half
+     * way, both versions are still in the folder under hidden names.
+     *
+     * Where the provider can't rename or delete, the bytes are written over the old file, which a
+     * failed write leaves cut short; the page has put a copy of it in the Möbius bin first.
+     */
+    private fun replace(
+        tree: Uri,
+        folder: Doc,
+        old: Doc,
+        path: List<String>,
+        bytes: ByteArray,
+        expected: FileVersion?,
+    ) {
+        val oldUri = documentUri(tree, old.id)
+        endStreaming(oldUri)
+        val canSwap =
+            folder.canCreate && listOf(Document.FLAG_SUPPORTS_RENAME, Document.FLAG_SUPPORTS_DELETE).all(old::can)
+        if (!canSwap) return writeBytes(oldUri, path, bytes)
+
+        val newPath = path.dropLast(1) + scratchName(path.last(), "new")
+        val new = create(tree, folder, newPath, mimeTypeOf(path.last()))
+        try {
+            writeBytes(new, path, bytes)
+            // Again, as writing may have taken a while.
+            if (expected != null && document(tree, old.id)?.entry?.let(expected::matches) != true) {
+                throw FolderException(FolderProblem.ChangedDuringWrite, path)
+            }
+        } catch (error: FolderException) {
+            remove(tree, newPath, new)
+            throw error
+        }
+        val aside = renameTo(oldUri, scratchName(path.last(), "old"), path.last())
+        if (aside == null) {
+            remove(tree, newPath, new)
+            throw FolderException(FolderProblem.CannotWrite, path)
+        }
+        drop(tree, path)
+        val replaced = renameTo(new, path.last(), newPath.last())
+        if (replaced == null) {
+            // Put the old file back where it was.
+            renameTo(aside, path.last(), null)
+            remove(tree, newPath, new)
+            throw FolderException(FolderProblem.CannotWrite, path)
+        }
+        drop(tree, newPath)
+        keep(tree, path, DocumentsContract.getDocumentId(replaced))
+        // If this fails, the old version stays in the folder under its hidden name.
+        runCatching { DocumentsContract.deleteDocument(resolver, aside) }
+    }
+
+    private fun writeBytes(uri: Uri, path: List<String>, bytes: ByteArray) = writing(path) {
+        // "wt" empties the file first, where "w" may leave the end of a longer old one.
+        (resolver.openOutputStream(uri, "wt") ?: throw FileNotFoundException()).use { it.write(bytes) }
+    }
+
+    override fun makeFolder(location: String, path: List<String>): Boolean {
+        val tree = tree(location, write = true)
+        val parent = folderAt(tree, path.dropLast(1))
+        childAt(tree, parent, path)?.let { there ->
+            if (!there.isFolder) throw FolderException(FolderProblem.IsAFile, path)
+            return false
+        }
+        create(tree, parent, path, Document.MIME_TYPE_DIR)
+        return true
+    }
+
+    override fun copy(location: String, path: List<String>, to: List<String>) {
+        val tree = tree(location, write = true)
+        copyFile(tree, fileAt(tree, path), path, to)
+    }
+
+    /**
+     * Renames the file where it is, or moves it under its own name, where the provider can;
+     * else copies it and removes the original, as the page's browser folders do.
+     */
+    override fun move(location: String, path: List<String>, to: List<String>) {
+        val tree = tree(location, write = true)
+        val file = fileAt(tree, path)
+        val from = resolve(tree, path.dropLast(1))
+        val into = folderAt(tree, to.dropLast(1))
+        if (childAt(tree, into, to) != null) throw FolderException(FolderProblem.Exists, to)
+        val uri = documentUri(tree, file.id)
+        endStreaming(uri)
+        val moved = when {
+            from.id == into.id && file.can(Document.FLAG_SUPPORTS_RENAME) ->
+                renameTo(uri, to.last(), path.last()) != null
+
+            path.last() == to.last() && file.can(Document.FLAG_SUPPORTS_MOVE) ->
+                runCatching {
+                    DocumentsContract.moveDocument(
+                        resolver,
+                        uri,
+                        documentUri(tree, from.id),
+                        documentUri(tree, into.id),
+                    )
+                }.getOrNull() != null
+
+            else -> false
+        }
+        drop(tree, path)
+        if (moved) return
+        copyFile(tree, file, path, to)
+        // Only an unchanged original of a finished copy is removed: removing a changed one would
+        // lose that newer version.
+        val now = try {
+            document(tree, file.id)
+        } catch (_: FolderException) {
+            null
+        } ?: return // Already gone.
+        if (now.entry.size != file.entry.size || now.entry.modified != file.entry.modified) {
+            throw FolderException(FolderProblem.ChangedDuringMove, path)
+        }
+        val removed = runCatching { DocumentsContract.deleteDocument(resolver, uri) }.getOrDefault(false)
+        if (!removed) throw FolderException(FolderProblem.OriginalKept, path)
+    }
+
+    override fun release(location: String) {
+        // Releasing writing too, which a read-only folder never had, is allowed.
+        resolver.releasePersistableUriPermission(Uri.parse(location), READ_WRITE)
+    }
+
+    /** The folder's tree URI, if the app may still read it, and change it if [write]. */
+    private fun tree(location: String, write: Boolean = false): Uri {
         val tree = Uri.parse(location)
-        if (resolver.persistedUriPermissions.none { it.uri == tree && it.isReadPermission }) {
+        val permission = resolver.persistedUriPermissions.firstOrNull { it.uri == tree }
+        if (permission?.isReadPermission != true || (write && !permission.isWritePermission)) {
             throw FolderException(FolderProblem.NeedsPermission)
         }
         return tree
     }
+
+    /** The file at [path], which must be one. */
+    private fun fileAt(tree: Uri, path: List<String>): Doc =
+        resolve(tree, path).also { if (it.isFolder) throw FolderException(FolderProblem.IsAFolder, path) }
+
+    /** The folder at [path], which must be one. */
+    private fun folderAt(tree: Uri, path: List<String>): Doc =
+        resolve(tree, path).also { if (!it.isFolder) throw FolderException(FolderProblem.IsAFile, path) }
+
+    /** What is at [path] in [folder] (the folder [path] is in), or null if nothing is. */
+    private fun childAt(tree: Uri, folder: Doc, path: List<String>): Doc? =
+        children(tree, folder.id, path.dropLast(1)).firstOrNull { it.name == path.last() }
+            ?.also { keep(tree, path, it.id) }
+
+    /** A new, empty document at [path] in [folder]. */
+    private fun create(tree: Uri, folder: Doc, path: List<String>, mimeType: String): Uri {
+        val uri = writing(path) {
+            DocumentsContract.createDocument(resolver, documentUri(tree, folder.id), mimeType, path.last())
+        } ?: throw FolderException(FolderProblem.CannotWrite, path)
+        // A provider may change the name (say, add an extension it likes better); the page would
+        // then not find what it made.
+        val made = query(uri)?.firstOrNull()
+        if (made == null || made.name != path.last()) {
+            remove(tree, path, uri)
+            throw FolderException(FolderProblem.CannotWrite, path)
+        }
+        keep(tree, path, made.id)
+        return uri
+    }
+
+    /** Copies [file], at [path], to [to], where nothing may be yet. A failed copy leaves nothing behind. */
+    private fun copyFile(tree: Uri, file: Doc, path: List<String>, to: List<String>) {
+        val into = folderAt(tree, to.dropLast(1))
+        if (childAt(tree, into, to) != null) throw FolderException(FolderProblem.Exists, to)
+        val copy = create(tree, into, to, mimeTypeOf(to.last()))
+        try {
+            val input = try {
+                resolver.openInputStream(documentUri(tree, file.id)) ?: throw FileNotFoundException()
+            } catch (_: IOException) {
+                throw FolderException(FolderProblem.CannotRead, path)
+            }
+            input.use {
+                writing(to) {
+                    (resolver.openOutputStream(copy, "wt") ?: throw FileNotFoundException()).use { input.copyTo(it) }
+                }
+            }
+        } catch (error: Exception) {
+            remove(tree, to, copy)
+            throw error
+        }
+    }
+
+    /**
+     * Renames the document at [uri] to [name], in the same folder; its new URI, or null if the
+     * provider couldn't. If the provider changed the name it was given, it gets [oldName] back.
+     */
+    private fun renameTo(uri: Uri, name: String, oldName: String?): Uri? {
+        val renamed = runCatching { DocumentsContract.renameDocument(resolver, uri, name) }.getOrNull() ?: return null
+        val given = runCatching { query(renamed)?.firstOrNull()?.name }.getOrNull()
+        if (given == name) return renamed
+        if (oldName != null) runCatching { DocumentsContract.renameDocument(resolver, renamed, oldName) }
+        return null
+    }
+
+    private fun remove(tree: Uri, path: List<String>, uri: Uri) {
+        runCatching { DocumentsContract.deleteDocument(resolver, uri) }
+        drop(tree, path)
+    }
+
+    /**
+     * Runs a change at [path], with the provider's failures as [FolderException]s. Providers report
+     * what they can't do in many ways, often as a plain runtime exception.
+     */
+    private inline fun <T> writing(path: List<String>, change: () -> T): T = try {
+        change()
+    } catch (error: FolderException) {
+        throw error
+    } catch (_: SecurityException) {
+        throw FolderException(FolderProblem.NeedsPermission)
+    } catch (error: IOException) {
+        throw FolderException(if (error.isOutOfSpace()) FolderProblem.NoSpace else FolderProblem.CannotWrite, path)
+    } catch (_: RuntimeException) {
+        throw FolderException(FolderProblem.CannotWrite, path)
+    }
+
+    /** Stops reading on from [uri] where the last piece ended, as the file is about to change. */
+    private fun endStreaming(uri: Uri) {
+        synchronized(streamingLock) { streaming?.takeIf { it.uri == uri }?.close() }
+    }
+
+    private fun documentUri(tree: Uri, id: String): Uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
 
     /**
      * The document at [path] inside the picked folder. Found by walking down one folder at a time,
@@ -165,8 +416,7 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
         synchronized(found) { found.remove(foundKey(tree, path)) }
     }
 
-    private fun document(tree: Uri, id: String): Doc? =
-        query(DocumentsContract.buildDocumentUriUsingTree(tree, id))?.firstOrNull()
+    private fun document(tree: Uri, id: String): Doc? = query(documentUri(tree, id))?.firstOrNull()
 
     /** The folder [id]'s contents; [path] is where it is, for the error if it's gone. */
     private fun children(tree: Uri, id: String, path: List<String>): List<Doc> =
@@ -258,7 +508,12 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
         val id: String = cursor.getString(cursor.getColumnIndexOrThrow(Document.COLUMN_DOCUMENT_ID))
         val name: String = cursor.string(Document.COLUMN_DISPLAY_NAME) ?: id
         private val mimeType = cursor.string(Document.COLUMN_MIME_TYPE)
+        private val flags = cursor.long(Document.COLUMN_FLAGS) ?: 0
         val isFolder = mimeType == Document.MIME_TYPE_DIR
+
+        /** Whether new files and folders can be made in this folder. */
+        val canCreate = isFolder && can(Document.FLAG_DIR_SUPPORTS_CREATE)
+
         val entry = FolderEntry(
             name = name,
             isFolder = isFolder,
@@ -266,6 +521,8 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
             modified = if (isFolder) null else cursor.long(Document.COLUMN_LAST_MODIFIED)?.takeIf { it > 0 },
             type = if (isFolder) null else mimeType?.takeIf { it != GENERIC_TYPE },
         )
+
+        fun can(flag: Int) = flags and flag.toLong() != 0L
     }
 
     private companion object {
@@ -275,14 +532,39 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
             Document.COLUMN_MIME_TYPE,
             Document.COLUMN_SIZE,
             Document.COLUMN_LAST_MODIFIED,
+            Document.COLUMN_FLAGS,
         )
         const val GENERIC_TYPE = "application/octet-stream"
+        const val READ_WRITE = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         const val MAX_FOUND = 256
         val LOADING_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(15)
 
         fun foundKey(tree: Uri, path: List<String>) = "$tree\u0000${path.joinToString("/")}"
     }
 }
+
+/**
+ * A hidden name next to [name] for a file in the middle of being replaced ([role] is "new" or
+ * "old"), keeping its extension so the provider gives it the same type and keeps the name.
+ */
+private fun scratchName(name: String, role: String): String {
+    val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+    return ".${name.substring(0, dot)}.mobius-$role-${randomToken(SCRATCH_TOKEN_BYTES)}${name.substring(dot)}"
+}
+
+private const val SCRATCH_TOKEN_BYTES = 6
+
+/**
+ * The type a new file named [name] is made with: the one its extension stands for, which a provider
+ * keeps the name as it is for (given another, it may add that type's extension), or else the generic one.
+ */
+private fun mimeTypeOf(name: String): String = name.substringAfterLast('.', "").takeIf { it.isNotEmpty() }
+    ?.let { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it.lowercase()) }
+    ?: "application/octet-stream"
+
+/** Whether the device ran out of space, which providers report only through the error's cause or text. */
+private fun IOException.isOutOfSpace(): Boolean =
+    (cause as? ErrnoException)?.errno == OsConstants.ENOSPC || message?.contains("ENOSPC") == true
 
 /** The index of [column] in this row, if the provider returned it and it has a value. */
 private fun Cursor.valueAt(column: String): Int? = getColumnIndex(column).takeIf { it >= 0 && !isNull(it) }
