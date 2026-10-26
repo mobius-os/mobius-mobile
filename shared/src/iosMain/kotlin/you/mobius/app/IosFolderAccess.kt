@@ -2,9 +2,14 @@ package you.mobius.app
 
 import kotlin.coroutines.resume
 import kotlinx.cinterop.BetaInteropApi
+import kotlinx.cinterop.BooleanVar
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.alloc
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
 import kotlinx.cinterop.usePinned
+import kotlinx.cinterop.value
 import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.Foundation.NSData
 import platform.Foundation.NSDate
@@ -43,9 +48,11 @@ internal class IosFolderAccess(private val presenter: () -> UIViewController?) :
     /** The open picker's delegate, which UIKit holds only weakly. */
     private var delegate: FolderPickerDelegate? = null
 
+    override var onLocationRenewed: (old: String, new: String) -> Unit = { _, _ -> }
+
     override suspend fun pick(): PickedFolder? {
         val controller = presenter() ?: return null
-        val url = suspendCancellableCoroutine { continuation ->
+        val url = suspendCancellableCoroutine<NSURL?> { continuation ->
             // A page can't open two pickers at once, but settle any earlier request all the same.
             delegate?.done?.invoke(null)
             val picked = FolderPickerDelegate { url ->
@@ -57,14 +64,8 @@ internal class IosFolderAccess(private val presenter: () -> UIViewController?) :
             picker.delegate = picked
             controller.presentViewController(picker, animated = true, completion = null)
         } ?: return null
-        val scoped = url.startAccessingSecurityScopedResource()
-        try {
-            val bookmark = url.bookmarkDataWithOptions(0u, includingResourceValuesForKeys = null, relativeToURL = null, error = null)
-                ?: throw FolderException("device_error", "The phone could not keep this folder.")
-            return PickedFolder(bookmark.base64EncodedStringWithOptions(0u), url.lastPathComponent ?: "Folder")
-        } finally {
-            if (scoped) url.stopAccessingSecurityScopedResource()
-        }
+        val bookmark = url.bookmark() ?: throw FolderException("device_error", "The phone could not keep this folder.")
+        return PickedFolder(bookmark, url.lastPathComponent ?: "Folder")
     }
 
     override fun list(location: String, path: List<String>): List<FolderEntry> = inFolder(location) { root ->
@@ -85,7 +86,9 @@ internal class IosFolderAccess(private val presenter: () -> UIViewController?) :
         url.entry()
     }
 
-    override fun read(location: String, path: List<String>, offset: Long, length: Int): FileBytes = inFolder(location) { root ->
+    override fun read(location: String, path: List<String>, offset: Long, length: Int): FileBytes = inFolder(
+        location,
+    ) { root ->
         val url = root.at(path)
         if (url.isDirectory(path)) throw FolderException("wrong_kind", "\"${path.joinToString("/")}\" is a folder.")
         val size = url.entry().size ?: 0
@@ -103,10 +106,10 @@ internal class IosFolderAccess(private val presenter: () -> UIViewController?) :
     override fun release(location: String) = Unit
 
     private fun <T> inFolder(location: String, use: (NSURL) -> T): T {
-        val bookmark = NSData.create(base64EncodedString = location, options = 0u)
-        val root = bookmark?.let {
-            NSURL.URLByResolvingBookmarkData(it, options = 0u, relativeToURL = null, bookmarkDataIsStale = null, error = null)
-        } ?: throw FolderException("needs_permission", "The phone no longer lets the app open this folder. Pick it again.")
+        val root = resolve(location) ?: throw FolderException(
+            "needs_permission",
+            "The phone no longer lets the app open this folder. Pick it again.",
+        )
         val scoped = root.startAccessingSecurityScopedResource()
         try {
             return use(root)
@@ -114,9 +117,42 @@ internal class IosFolderAccess(private val presenter: () -> UIViewController?) :
             if (scoped) root.stopAccessingSecurityScopedResource()
         }
     }
+
+    /**
+     * The folder a bookmark stands for. iOS marks a bookmark stale when the folder moved or its
+     * provider changed; it still opens the folder, but has to be made again or it stops working,
+     * so the new one replaces it through [onLocationRenewed].
+     */
+    private fun resolve(location: String): NSURL? = memScoped {
+        val bookmark = NSData.create(base64EncodedString = location, options = 0u) ?: return null
+        val stale = alloc<BooleanVar>()
+        val root = NSURL.URLByResolvingBookmarkData(
+            bookmark,
+            options = 0u,
+            relativeToURL = null,
+            bookmarkDataIsStale = stale.ptr,
+            error = null,
+        ) ?: return null
+        if (stale.value) root.bookmark()?.let { onLocationRenewed(location, it) }
+        root
+    }
 }
 
-private fun NSURL.at(path: List<String>): NSURL = path.fold(this) { url, name -> url.URLByAppendingPathComponent(name) ?: url }
+/** A bookmark of this folder (base64) that opens it again, also after a restart. */
+@OptIn(ExperimentalForeignApi::class)
+private fun NSURL.bookmark(): String? {
+    val scoped = startAccessingSecurityScopedResource()
+    try {
+        return bookmarkDataWithOptions(0u, includingResourceValuesForKeys = null, relativeToURL = null, error = null)
+            ?.base64EncodedStringWithOptions(0u)
+    } finally {
+        if (scoped) stopAccessingSecurityScopedResource()
+    }
+}
+
+private fun NSURL.at(path: List<String>): NSURL = path.fold(this) { url, name ->
+    url.URLByAppendingPathComponent(name) ?: url
+}
 
 /** Whether this is a folder; throws not_found if nothing is there. */
 @OptIn(ExperimentalForeignApi::class)
@@ -135,8 +171,12 @@ private fun NSURL.entry(): FolderEntry {
         name = name,
         isFolder = false,
         size = values[NSURLFileSizeKey].asLong(),
-        modified = (values[NSURLContentModificationDateKey] as? NSDate)?.let { (it.timeIntervalSince1970 * 1000).toLong() },
-        type = pathExtension?.takeIf { it.isNotEmpty() }?.let { UTType.typeWithFilenameExtension(it)?.preferredMIMEType },
+        modified = (values[NSURLContentModificationDateKey] as? NSDate)?.let {
+            (it.timeIntervalSince1970 * 1000).toLong()
+        },
+        type = pathExtension?.takeIf { it.isNotEmpty() }?.let {
+            UTType.typeWithFilenameExtension(it)?.preferredMIMEType
+        },
     )
 }
 

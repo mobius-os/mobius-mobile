@@ -38,6 +38,9 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
     private val resolver: ContentResolver = context.contentResolver
     private var picking: CompletableDeferred<Uri?>? = null
 
+    // A tree URI doesn't go stale, so there is never a new location to report.
+    override var onLocationRenewed: (old: String, new: String) -> Unit = { _, _ -> }
+
     override suspend fun pick(): PickedFolder? {
         // A page can't open two pickers at once, but settle any earlier request all the same.
         picking?.complete(null)
@@ -89,7 +92,10 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
     private fun tree(location: String): Uri {
         val tree = Uri.parse(location)
         if (resolver.persistedUriPermissions.none { it.uri == tree && it.isReadPermission }) {
-            throw FolderException("needs_permission", "The phone no longer lets the app open this folder. Pick it again.")
+            throw FolderException(
+                "needs_permission",
+                "The phone no longer lets the app open this folder. Pick it again.",
+            )
         }
         return tree
     }

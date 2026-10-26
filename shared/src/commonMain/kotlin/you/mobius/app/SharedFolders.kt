@@ -78,9 +78,18 @@ internal interface FolderAccess {
 
     /** Gives up the right to open the folder. */
     fun release(location: String)
+
+    /**
+     * Called with the old and the new location when the platform had to replace a stale one (an
+     * iOS bookmark that still opens the folder but should be made again). Set by [SharedFolders].
+     */
+    var onLocationRenewed: (old: String, new: String) -> Unit
 }
 
 private const val LOCATION_KEY_PREFIX = "sharedFolder."
+
+/** The ids the page holds, space-separated, so a folder's other ids can be found. */
+private const val IDS_KEY = "sharedFolders.ids"
 
 /**
  * Folders the user picked for the workspace page to read (`MobiusNative.pickFolder` and friends,
@@ -92,6 +101,10 @@ internal class SharedFolders(
     private val store: KeyValueStore,
     private val background: CoroutineDispatcher,
 ) {
+    init {
+        access.onLocationRenewed = ::renew
+    }
+
     /** Handles one of [SHARED_FOLDER_MESSAGES] and returns the reply, as a JSON expression. */
     suspend fun handle(type: String, data: FolderMessage): String = try {
         when (type) {
@@ -111,6 +124,7 @@ internal class SharedFolders(
         val folder = access.pick() ?: return JsonNull
         val id = newFolderId()
         store.putString(LOCATION_KEY_PREFIX + id, folder.location)
+        saveIds(ids() + id)
         return buildJsonObject {
             put("id", id)
             put("name", folder.name)
@@ -121,9 +135,23 @@ internal class SharedFolders(
         val id = data.id ?: return JsonNull
         val location = locationOf(id) ?: return JsonNull
         store.remove(LOCATION_KEY_PREFIX + id)
-        // Another id may stand for the same folder; then the app still needs the right to open it.
-        runCatching { access.release(location) }
+        val others = ids() - id
+        saveIds(others)
+        // Picking a folder again, or twice, gives it another id. On Android the right to open it
+        // belongs to the folder, not the id, so it is kept while any other id still uses it.
+        if (others.none { locationOf(it) == location }) runCatching { access.release(location) }
         return JsonNull
+    }
+
+    /** Points every id that used [old] at [new]. */
+    private fun renew(old: String, new: String) {
+        ids().filter { locationOf(it) == old }.forEach { store.putString(LOCATION_KEY_PREFIX + it, new) }
+    }
+
+    private fun ids(): List<String> = store.getString(IDS_KEY)?.split(' ')?.filter { it.isNotEmpty() }.orEmpty()
+
+    private fun saveIds(ids: List<String>) {
+        if (ids.isEmpty()) store.remove(IDS_KEY) else store.putString(IDS_KEY, ids.joinToString(" "))
     }
 
     private fun read(type: String, data: FolderMessage): JsonElement {

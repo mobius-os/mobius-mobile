@@ -29,14 +29,16 @@ class SharedFoldersTest {
     /** A picked folder "Photos" holding a.txt and the folder trip/. */
     private class FakeAccess : FolderAccess {
         var picked: PickedFolder? = PickedFolder("tree://photos", "Photos")
+        var known = setOf("tree://photos")
         val released = mutableListOf<String>()
+        override var onLocationRenewed: (old: String, new: String) -> Unit = { _, _ -> }
         val reads = mutableListOf<Pair<Long, Int>>()
         val content = "hello world".encodeToByteArray()
 
         override suspend fun pick() = picked
 
         override fun list(location: String, path: List<String>): List<FolderEntry> {
-            check(location == "tree://photos")
+            if (location !in known) throw FolderException("needs_permission", "Pick it again")
             if (path.isNotEmpty()) throw FolderException("not_found", "Nothing at ${path.joinToString("/")}")
             return listOf(
                 FolderEntry(
@@ -146,6 +148,39 @@ class SharedFoldersTest {
         assertTrue(store.values.isEmpty())
         val reply = parse(folders.handle(LIST_FOLDER, FolderMessage(id = id, path = ""))).jsonObject
         assertEquals("needs_permission", reply["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun forgettingOneIdKeepsTheFolderForItsOtherIds() = runTest {
+        val folders = folders(testScheduler)
+        // Pick again, or picking the same folder twice, gives the same folder a second id.
+        val first = parse(folders.handle(PICK_FOLDER, FolderMessage())).jsonObject["id"]!!.jsonPrimitive.content
+        val second = parse(folders.handle(PICK_FOLDER, FolderMessage())).jsonObject["id"]!!.jsonPrimitive.content
+        folders.handle(FORGET_FOLDER, FolderMessage(id = first))
+        assertEquals(emptyList(), access.released)
+        val listed = parse(folders.handle(LIST_FOLDER, FolderMessage(id = second, path = ""))).jsonObject
+        assertEquals(2, listed["entries"]!!.jsonArray.size)
+
+        folders.handle(FORGET_FOLDER, FolderMessage(id = second))
+        assertEquals(listOf("tree://photos"), access.released)
+        assertTrue(store.values.isEmpty())
+    }
+
+    @Test
+    fun aRenewedLocationReplacesTheStaleOneForEveryIdOfThatFolder() = runTest {
+        val folders = folders(testScheduler)
+        val photos = parse(folders.handle(PICK_FOLDER, FolderMessage())).jsonObject["id"]!!.jsonPrimitive.content
+        val samePhotos = parse(folders.handle(PICK_FOLDER, FolderMessage())).jsonObject["id"]!!.jsonPrimitive.content
+        access.picked = PickedFolder("tree://music", "Music")
+        val music = parse(folders.handle(PICK_FOLDER, FolderMessage())).jsonObject["id"]!!.jsonPrimitive.content
+
+        access.known = setOf("bookmark://photos-renewed")
+        access.onLocationRenewed("tree://photos", "bookmark://photos-renewed")
+        listOf(photos, samePhotos).forEach { id ->
+            val listed = parse(folders.handle(LIST_FOLDER, FolderMessage(id = id, path = ""))).jsonObject
+            assertTrue("entries" in listed, "$id still opens the folder")
+        }
+        assertEquals("tree://music", store.values["sharedFolder.$music"])
     }
 
     @Test
