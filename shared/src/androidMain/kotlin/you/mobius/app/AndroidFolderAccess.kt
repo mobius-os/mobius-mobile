@@ -111,13 +111,23 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
         return FileBytes(file.entry.size ?: piece.size ?: (offset + piece.bytes.size), piece.bytes)
     }
 
-    override fun write(location: String, path: List<String>, bytes: ByteArray, overwrite: Boolean): Boolean {
+    override fun write(
+        location: String,
+        path: List<String>,
+        bytes: ByteArray,
+        overwrite: Boolean,
+        expected: FileVersion?,
+    ): Boolean {
         val tree = tree(location, write = true)
         val folder = folderAt(tree, path.dropLast(1))
         val old = childAt(tree, folder, path)
         if (old != null) {
             if (old.isFolder) throw FolderException(FolderProblem.IsAFolder, path)
             if (!overwrite) throw FolderException(FolderProblem.Exists, path)
+            // Looked up just now; the provider has no write-if-unchanged, so this is as close as it gets.
+            if (expected != null && !expected.matches(old.entry)) {
+                throw FolderException(FolderProblem.ChangedDuringWrite, path)
+            }
         }
         val uri = old?.let { documentUri(tree, it.id) } ?: create(tree, folder, path, mimeTypeOf(path.last()))
         endStreaming(uri)

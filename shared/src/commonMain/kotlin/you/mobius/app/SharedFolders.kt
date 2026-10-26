@@ -19,6 +19,7 @@ import you.mobius.app.resources.folder_cannot_keep
 import you.mobius.app.resources.folder_cannot_read
 import you.mobius.app.resources.folder_cannot_write
 import you.mobius.app.resources.folder_changed_during_move
+import you.mobius.app.resources.folder_changed_during_write
 import you.mobius.app.resources.folder_exists
 import you.mobius.app.resources.folder_failed
 import you.mobius.app.resources.folder_is_a_file
@@ -47,7 +48,10 @@ internal const val READ_FOLDER_FILE = "readFolderFile"
 /** The `forgetFolder` message; its data has `id`. */
 internal const val FORGET_FOLDER = "forgetFolder"
 
-/** The `writeFolderFile` message; its data has `id`, `path`, `data` (base64) and `overwrite`. */
+/**
+ * The `writeFolderFile` message; its data has `id`, `path`, `data` (base64) and `overwrite`, and with
+ * `ifUnchanged` the `size` and `modified` the file to replace must still have.
+ */
 internal const val WRITE_FOLDER_FILE = "writeFolderFile"
 
 /** The `makeFolder` message; its data has `id` and `path`. */
@@ -84,6 +88,9 @@ internal class FolderMessage(
     val to: String? = null,
     val data: String? = null,
     val overwrite: Boolean? = null,
+    val ifUnchanged: Boolean? = null,
+    val size: Double? = null,
+    val modified: Double? = null,
 )
 
 /**
@@ -101,6 +108,14 @@ internal class FolderEntry(
     val type: String? = null,
 )
 
+/**
+ * The version of a file the page saw ([FolderEntry.size] and [FolderEntry.modified]; null where the
+ * provider didn't say), which a replace may require, so a newer one the page never saw isn't lost.
+ */
+internal class FileVersion(val size: Long?, val modified: Long?) {
+    fun matches(entry: FolderEntry): Boolean = entry.size == size && entry.modified == modified
+}
+
 /** Part of a file: [bytes] from the asked-for offset, and the whole file's [size]. */
 internal class FileBytes(val size: Long, val bytes: ByteArray)
 
@@ -108,7 +123,8 @@ internal class FileBytes(val size: Long, val bytes: ByteArray)
  * What went wrong with a shared folder. [code] is what the page sees: `not_found`, `wrong_kind`,
  * `needs_permission` (the app can no longer open the folder, so the user has to pick it again),
  * `device_error`, or for changes `exists`, `read_only`, `no_space`, `too_large`,
- * `changed_during_move` or `original_kept`; [FolderTexts] says it in the user's language.
+ * `changed_during_move`, `changed_during_write` or `original_kept`; [FolderTexts] says it in the
+ * user's language.
  */
 internal enum class FolderProblem(val code: String) {
     NotFound("not_found"),
@@ -141,6 +157,9 @@ internal enum class FolderProblem(val code: String) {
 
     /** A file moved by copying changed meanwhile, so the copy is made but the original is kept. */
     ChangedDuringMove("changed_during_move"),
+
+    /** The file to replace isn't the version the page asked for any more, so nothing was written. */
+    ChangedDuringWrite("changed_during_write"),
 
     /** A file moved by copying couldn't be removed afterwards, so both are there now. */
     OriginalKept("original_kept"),
@@ -178,6 +197,7 @@ internal object ResourceFolderTexts : FolderTexts {
         FolderProblem.TooLarge -> getString(Res.string.folder_too_large)
         FolderProblem.CannotWrite -> getString(Res.string.folder_cannot_write, path)
         FolderProblem.ChangedDuringMove -> getString(Res.string.folder_changed_during_move, path)
+        FolderProblem.ChangedDuringWrite -> getString(Res.string.folder_changed_during_write, path)
         FolderProblem.OriginalKept -> getString(Res.string.folder_original_kept, path)
         FolderProblem.Failed -> getString(Res.string.folder_failed)
     }
@@ -206,9 +226,16 @@ internal interface FolderAccess {
 
     /**
      * Saves [bytes] as the file at [path], whose folder must be there; replaces a file already
-     * there only if [overwrite]. Whether the file is new.
+     * there only if [overwrite], and with [expected] only if it is still that version (else
+     * [FolderProblem.ChangedDuringWrite]). Whether the file is new.
      */
-    fun write(location: String, path: List<String>, bytes: ByteArray, overwrite: Boolean): Boolean
+    fun write(
+        location: String,
+        path: List<String>,
+        bytes: ByteArray,
+        overwrite: Boolean,
+        expected: FileVersion? = null,
+    ): Boolean
 
     /** Makes the folder at [path], whose parent must be there. Whether it's new (not there already). */
     fun makeFolder(location: String, path: List<String>): Boolean
@@ -388,7 +415,15 @@ internal class SharedFolders(
                 if (base64.length > (MAX_FOLDER_WRITE_BYTES + 2) / 3 * 4) throw FolderException(FolderProblem.TooLarge)
                 val bytes = Base64.decode(base64)
                 if (bytes.size > MAX_FOLDER_WRITE_BYTES) throw FolderException(FolderProblem.TooLarge)
-                val created = access.write(location, path, bytes, overwrite = data.overwrite == true)
+                val expected = if (data.ifUnchanged == true) {
+                    FileVersion(
+                        size = data.size?.takeIf { it.isFinite() }?.toLong(),
+                        modified = data.modified?.takeIf { it.isFinite() }?.toLong(),
+                    )
+                } else {
+                    null
+                }
+                val created = access.write(location, path, bytes, overwrite = data.overwrite == true, expected)
                 buildJsonObject {
                     put("size", bytes.size)
                     put("created", created)

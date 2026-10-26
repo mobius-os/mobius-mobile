@@ -211,6 +211,9 @@ private class NativeBridge(val origin: String, private val onSignOut: () -> Unit
                     to = data?.get("to") as? String,
                     data = data?.get("data") as? String,
                     overwrite = data?.get("overwrite").asBoolean(),
+                    ifUnchanged = data?.get("ifUnchanged").asBoolean(),
+                    size = data?.get("size").asDouble(),
+                    modified = data?.get("modified").asDouble(),
                 )
                 // WebKit raises an exception, crashing the app, if a reply handler is dropped
                 // unanswered, as when close() cancels the request.

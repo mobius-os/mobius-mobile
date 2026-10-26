@@ -20,6 +20,8 @@ import platform.Foundation.NSDataWritingAtomic
 import platform.Foundation.NSDataWritingWithoutOverwriting
 import platform.Foundation.NSDate
 import platform.Foundation.NSError
+import platform.Foundation.NSFileCoordinator
+import platform.Foundation.NSFileCoordinatorWritingForReplacing
 import platform.Foundation.NSFileHandle
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSFileNoSuchFileError
@@ -146,7 +148,13 @@ internal class IosFolderAccess(private val presenter: () -> UIViewController?) :
         }
     }
 
-    override fun write(location: String, path: List<String>, bytes: ByteArray, overwrite: Boolean): Boolean =
+    override fun write(
+        location: String,
+        path: List<String>,
+        bytes: ByteArray,
+        overwrite: Boolean,
+        expected: FileVersion?,
+    ): Boolean =
         inFolder(location) { root ->
             folderAt(root, path.dropLast(1))
             val url = root.at(path)
@@ -158,7 +166,32 @@ internal class IosFolderAccess(private val presenter: () -> UIViewController?) :
             // Atomically: the old file stays whole until the new one is saved. Without overwriting, a
             // file that appeared meanwhile is kept.
             val options = if (existed) NSDataWritingAtomic else NSDataWritingWithoutOverwriting
-            changing(path) { error -> bytes.toNSData().writeToURL(url, options, error) }
+            if (existed && expected != null) {
+                // Checked and replaced in one coordinated write, so iCloud and other coordinating
+                // writers can't save a newer version in between.
+                var changed = false
+                changing(path) { error ->
+                    var written = false
+                    NSFileCoordinator(filePresenter = null).coordinateWritingItemAtURL(
+                        url,
+                        NSFileCoordinatorWritingForReplacing,
+                        error,
+                    ) { target ->
+                        if (target != null) {
+                            target.removeAllCachedResourceValues()
+                            if (expected.matches(target.entry())) {
+                                written = bytes.toNSData().writeToURL(target, options, error)
+                            } else {
+                                changed = true
+                            }
+                        }
+                    }
+                    written || changed
+                }
+                if (changed) throw FolderException(FolderProblem.ChangedDuringWrite, path)
+            } else {
+                changing(path) { error -> bytes.toNSData().writeToURL(url, options, error) }
+            }
             !existed
         }
 

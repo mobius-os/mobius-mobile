@@ -48,7 +48,8 @@ private const val DELIVER_LOCATION = "__mobiusDeliverLocation"
  * // Each resolves with an { error: { code, message } } instead when it fails; code is
  * // "not_found", "wrong_kind", "needs_permission" (pick the folder again) or "device_error", and
  * // for changes also "exists", "read_only", "no_space", "too_large", "changed_during_move" (a move
- * // by copying: the copy is made, the original kept) or "original_kept" (both are there).
+ * // by copying: the copy is made, the original kept), "changed_during_write" (the file to replace
+ * // isn't the expected version: nothing written) or "original_kept" (both are there).
  * await MobiusNative.pickFolder({ mode: "read" | "edit" })  // mode defaults to "read"
  * await MobiusNative.listFolder(id, path)  // { entries: [{ name, kind: "file" | "folder", size, modified, type }] }
  * await MobiusNative.folderEntry(id, path)  // { name, kind, size, modified, type }; files only have the last three
@@ -56,8 +57,9 @@ private const val DELIVER_LOCATION = "__mobiusDeliverLocation"
  * await MobiusNative.readFolderFile(id, path, offset, length)
  * await MobiusNative.forgetFolder(id)  // null
  * // Changes, in a folder picked with mode "edit". data is base64, of at most 4 MB; an existing file
- * // is replaced only with overwrite: true. The folder a file or folder goes in must be there.
- * await MobiusNative.writeFolderFile(id, path, data, { overwrite })  // { size, created }
+ * // is replaced only with overwrite: true, and with expected: { size, modified } (as folderEntry
+ * // gave them) only if it still has them. The folder a file or folder goes in must be there.
+ * await MobiusNative.writeFolderFile(id, path, data, { overwrite, expected })  // { size, created }
  * await MobiusNative.makeFolder(id, path)  // { created }: false if it was there already
  * // Files only; nothing may be at `to` yet.
  * await MobiusNative.copyFolderFile(id, path, to)  // null
@@ -106,6 +108,9 @@ internal fun bridgeScript(origin: String, post: String): String =
         forgetFolder: (id) => post(${jsString(FORGET_FOLDER)}, { id: String(id) }),
         writeFolderFile: (id, path, data, options = {}) => post(${jsString(WRITE_FOLDER_FILE)}, {
           id: String(id), path: String(path), data: String(data), overwrite: options?.overwrite === true,
+          ...(options?.expected ? {
+            ifUnchanged: true, size: number(options.expected.size), modified: number(options.expected.modified),
+          } : {}),
         }),
         makeFolder: (id, path) => post(${jsString(MAKE_FOLDER)}, { id: String(id), path: String(path) }),
         copyFolderFile: (id, path, to) => post(${jsString(COPY_FOLDER_FILE)}, {

@@ -90,10 +90,21 @@ class SharedFoldersTest {
             )
         }
 
-        override fun write(location: String, path: List<String>, bytes: ByteArray, overwrite: Boolean): Boolean {
+        override fun write(
+            location: String,
+            path: List<String>,
+            bytes: ByteArray,
+            overwrite: Boolean,
+            expected: FileVersion?,
+        ): Boolean {
             val name = path.joinToString("/")
             val exists = name == "a.txt" || name in written
             if (exists && !overwrite) throw FolderException(FolderProblem.Exists, path)
+            val size = (written[name] ?: content).size.toLong()
+            val current = FolderEntry(name, isFolder = false, size = size, modified = 1_000)
+            if (exists && expected != null && !expected.matches(current)) {
+                throw FolderException(FolderProblem.ChangedDuringWrite, path)
+            }
             changes += "write $name"
             written[name] = bytes
             return !exists
@@ -312,6 +323,35 @@ class SharedFoldersTest {
         assertEquals("read", picked["mode"]!!.jsonPrimitive.content)
         val id = picked["id"]!!.jsonPrimitive.content
         assertEquals("read_only", errorCode(folders.handle(MAKE_FOLDER, FolderMessage(id, "new"))))
+    }
+
+    @Test
+    fun aReplaceWithAnExpectedVersionHappensOnlyIfTheFileStillHasIt() = runTest {
+        val folders = folders(testScheduler)
+        val picked = parse(folders.handle(PICK_FOLDER, FolderMessage(mode = EDIT_MODE))).jsonObject
+        val id = picked["id"]!!.jsonPrimitive.content
+        val size = access.content.size.toDouble()
+
+        suspend fun replace(modified: Double) = folders.handle(
+            WRITE_FOLDER_FILE,
+            FolderMessage(
+                id,
+                "a.txt",
+                data = "aGk=",
+                overwrite = true,
+                ifUnchanged = true,
+                size = size,
+                modified = modified,
+            ),
+        )
+
+        // Saved again since the page looked at it: left as it is.
+        assertEquals("changed_during_write", errorCode(replace(modified = 999.0)))
+        assertEquals(null, access.written["a.txt"])
+
+        val replaced = parse(replace(modified = 1_000.0)).jsonObject
+        assertEquals("false", replaced["created"]!!.jsonPrimitive.content)
+        assertEquals("hi", access.written["a.txt"]!!.decodeToString())
     }
 
     @Test
