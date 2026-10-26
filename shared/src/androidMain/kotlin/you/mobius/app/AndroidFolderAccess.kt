@@ -129,18 +129,77 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
                 throw FolderException(FolderProblem.ChangedDuringWrite, path)
             }
         }
-        val uri = old?.let { documentUri(tree, it.id) } ?: create(tree, folder, path, mimeTypeOf(path.last()))
-        endStreaming(uri)
+        if (old != null) {
+            replace(tree, folder, old, path, bytes, expected)
+            return false
+        }
+        val uri = create(tree, folder, path, mimeTypeOf(path.last()))
         try {
-            writing(path) {
-                // "wt" empties the file first, where "w" may leave the end of a longer old one.
-                (resolver.openOutputStream(uri, "wt") ?: throw FileNotFoundException()).use { it.write(bytes) }
-            }
+            writeBytes(uri, path, bytes)
         } catch (error: FolderException) {
-            if (old == null) remove(tree, path, uri)
+            remove(tree, path, uri)
             throw error
         }
-        return old == null
+        return true
+    }
+
+    /**
+     * Replaces [old], at [path] in [folder], with [bytes] so that a failed write can't leave it cut
+     * short, as iOS's atomic write doesn't: the bytes go to a hidden file next to it first, which
+     * then takes its name. The old file is renamed away until then, so if the app is stopped half
+     * way, both versions are still in the folder under hidden names.
+     *
+     * Where the provider can't rename or delete, the bytes are written over the old file, which a
+     * failed write leaves cut short; the page has put a copy of it in the Möbius bin first.
+     */
+    private fun replace(
+        tree: Uri,
+        folder: Doc,
+        old: Doc,
+        path: List<String>,
+        bytes: ByteArray,
+        expected: FileVersion?,
+    ) {
+        val oldUri = documentUri(tree, old.id)
+        endStreaming(oldUri)
+        val canSwap =
+            folder.canCreate && listOf(Document.FLAG_SUPPORTS_RENAME, Document.FLAG_SUPPORTS_DELETE).all(old::can)
+        if (!canSwap) return writeBytes(oldUri, path, bytes)
+
+        val newPath = path.dropLast(1) + scratchName(path.last(), "new")
+        val new = create(tree, folder, newPath, mimeTypeOf(path.last()))
+        try {
+            writeBytes(new, path, bytes)
+            // Again, as writing may have taken a while.
+            if (expected != null && document(tree, old.id)?.entry?.let(expected::matches) != true) {
+                throw FolderException(FolderProblem.ChangedDuringWrite, path)
+            }
+        } catch (error: FolderException) {
+            remove(tree, newPath, new)
+            throw error
+        }
+        val aside = renameTo(oldUri, scratchName(path.last(), "old"), path.last())
+        if (aside == null) {
+            remove(tree, newPath, new)
+            throw FolderException(FolderProblem.CannotWrite, path)
+        }
+        drop(tree, path)
+        val replaced = renameTo(new, path.last(), newPath.last())
+        if (replaced == null) {
+            // Put the old file back where it was.
+            renameTo(aside, path.last(), null)
+            remove(tree, newPath, new)
+            throw FolderException(FolderProblem.CannotWrite, path)
+        }
+        drop(tree, newPath)
+        keep(tree, path, DocumentsContract.getDocumentId(replaced))
+        // If this fails, the old version stays in the folder under its hidden name.
+        runCatching { DocumentsContract.deleteDocument(resolver, aside) }
+    }
+
+    private fun writeBytes(uri: Uri, path: List<String>, bytes: ByteArray) = writing(path) {
+        // "wt" empties the file first, where "w" may leave the end of a longer old one.
+        (resolver.openOutputStream(uri, "wt") ?: throw FileNotFoundException()).use { it.write(bytes) }
     }
 
     override fun makeFolder(location: String, path: List<String>): Boolean {
@@ -172,7 +231,8 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
         val uri = documentUri(tree, file.id)
         endStreaming(uri)
         val moved = when {
-            from.id == into.id && file.can(Document.FLAG_SUPPORTS_RENAME) -> rename(tree, uri, path, to)
+            from.id == into.id && file.can(Document.FLAG_SUPPORTS_RENAME) ->
+                renameTo(uri, to.last(), path.last()) != null
 
             path.last() == to.last() && file.can(Document.FLAG_SUPPORTS_MOVE) ->
                 runCatching {
@@ -269,15 +329,16 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
         }
     }
 
-    /** Renames the file at [uri] (at [path]) to [to]'s name, in the same folder; whether it could. */
-    private fun rename(tree: Uri, uri: Uri, path: List<String>, to: List<String>): Boolean {
-        val renamed = runCatching { DocumentsContract.renameDocument(resolver, uri, to.last()) }.getOrNull()
-            ?: return false
-        val name = query(renamed)?.firstOrNull()?.name
-        if (name == to.last()) return true
-        // The provider changed the name it was given: put the old one back, and say so.
-        runCatching { DocumentsContract.renameDocument(resolver, renamed, path.last()) }
-        throw FolderException(FolderProblem.CannotWrite, to)
+    /**
+     * Renames the document at [uri] to [name], in the same folder; its new URI, or null if the
+     * provider couldn't. If the provider changed the name it was given, it gets [oldName] back.
+     */
+    private fun renameTo(uri: Uri, name: String, oldName: String?): Uri? {
+        val renamed = runCatching { DocumentsContract.renameDocument(resolver, uri, name) }.getOrNull() ?: return null
+        val given = runCatching { query(renamed)?.firstOrNull()?.name }.getOrNull()
+        if (given == name) return renamed
+        if (oldName != null) runCatching { DocumentsContract.renameDocument(resolver, renamed, oldName) }
+        return null
     }
 
     private fun remove(tree: Uri, path: List<String>, uri: Uri) {
@@ -481,6 +542,17 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
         fun foundKey(tree: Uri, path: List<String>) = "$tree\u0000${path.joinToString("/")}"
     }
 }
+
+/**
+ * A hidden name next to [name] for a file in the middle of being replaced ([role] is "new" or
+ * "old"), keeping its extension so the provider gives it the same type and keeps the name.
+ */
+private fun scratchName(name: String, role: String): String {
+    val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+    return ".${name.substring(0, dot)}.mobius-$role-${randomToken(SCRATCH_TOKEN_BYTES)}${name.substring(dot)}"
+}
+
+private const val SCRATCH_TOKEN_BYTES = 6
 
 /**
  * The type a new file named [name] is made with: the one its extension stands for, which a provider

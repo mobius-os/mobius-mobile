@@ -154,46 +154,45 @@ internal class IosFolderAccess(private val presenter: () -> UIViewController?) :
         bytes: ByteArray,
         overwrite: Boolean,
         expected: FileVersion?,
-    ): Boolean =
-        inFolder(location) { root ->
-            folderAt(root, path.dropLast(1))
-            val url = root.at(path)
-            val existed = when (url.kind()) {
-                null -> false
-                Kind.Folder -> throw FolderException(FolderProblem.IsAFolder, path)
-                Kind.File -> if (overwrite) true else throw FolderException(FolderProblem.Exists, path)
-            }
-            // Atomically: the old file stays whole until the new one is saved. Without overwriting, a
-            // file that appeared meanwhile is kept.
-            val options = if (existed) NSDataWritingAtomic else NSDataWritingWithoutOverwriting
-            if (existed && expected != null) {
-                // Checked and replaced in one coordinated write, so iCloud and other coordinating
-                // writers can't save a newer version in between.
-                var changed = false
-                changing(path) { error ->
-                    var written = false
-                    NSFileCoordinator(filePresenter = null).coordinateWritingItemAtURL(
-                        url,
-                        NSFileCoordinatorWritingForReplacing,
-                        error,
-                    ) { target ->
-                        if (target != null) {
-                            target.removeAllCachedResourceValues()
-                            if (expected.matches(target.entry())) {
-                                written = bytes.toNSData().writeToURL(target, options, error)
-                            } else {
-                                changed = true
-                            }
+    ): Boolean = inFolder(location) { root ->
+        folderAt(root, path.dropLast(1))
+        val url = root.at(path)
+        val existed = when (url.kind()) {
+            null -> false
+            Kind.Folder -> throw FolderException(FolderProblem.IsAFolder, path)
+            Kind.File -> if (overwrite) true else throw FolderException(FolderProblem.Exists, path)
+        }
+        // Atomically: the old file stays whole until the new one is saved. Without overwriting, a
+        // file that appeared meanwhile is kept.
+        val options = if (existed) NSDataWritingAtomic else NSDataWritingWithoutOverwriting
+        if (existed && expected != null) {
+            // Checked and replaced in one coordinated write, so iCloud and other coordinating
+            // writers can't save a newer version in between.
+            var changed = false
+            changing(path) { error ->
+                var written = false
+                NSFileCoordinator(filePresenter = null).coordinateWritingItemAtURL(
+                    url,
+                    NSFileCoordinatorWritingForReplacing,
+                    error,
+                ) { target ->
+                    if (target != null) {
+                        target.removeAllCachedResourceValues()
+                        if (expected.matches(target.entry())) {
+                            written = bytes.toNSData().writeToURL(target, options, error)
+                        } else {
+                            changed = true
                         }
                     }
-                    written || changed
                 }
-                if (changed) throw FolderException(FolderProblem.ChangedDuringWrite, path)
-            } else {
-                changing(path) { error -> bytes.toNSData().writeToURL(url, options, error) }
+                written || changed
             }
-            !existed
+            if (changed) throw FolderException(FolderProblem.ChangedDuringWrite, path)
+        } else {
+            changing(path) { error -> bytes.toNSData().writeToURL(url, options, error) }
         }
+        !existed
+    }
 
     override fun makeFolder(location: String, path: List<String>): Boolean = inFolder(location) { root ->
         folderAt(root, path.dropLast(1))
