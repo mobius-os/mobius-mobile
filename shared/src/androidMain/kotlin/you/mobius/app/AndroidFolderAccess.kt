@@ -18,6 +18,8 @@ import java.io.FileNotFoundException
 import java.io.InputStream
 import java.nio.ByteBuffer
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** [AndroidFolderAccess] with its folder picker registered for this screen. */
 @Composable
@@ -52,9 +54,12 @@ internal class AndroidFolderAccess(context: Context) : FolderAccess {
             return null
         }
         val tree = result.await() ?: return null
-        resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        val root = document(tree, DocumentsContract.getTreeDocumentId(tree))
-        return PickedFolder(tree.toString(), root?.name ?: "Folder")
+        // Both ask the folder's provider, which may be slow (a cloud drive), so not on the main thread.
+        return withContext(Dispatchers.IO) {
+            resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val root = document(tree, DocumentsContract.getTreeDocumentId(tree))
+            PickedFolder(tree.toString(), root?.name ?: "Folder")
+        }
     }
 
     fun onPicked(tree: Uri?) {

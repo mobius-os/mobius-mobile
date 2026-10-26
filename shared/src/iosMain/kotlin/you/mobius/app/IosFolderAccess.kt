@@ -4,6 +4,7 @@ import kotlin.coroutines.resume
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.BooleanVar
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.ObjCObjectVar
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
@@ -13,6 +14,7 @@ import kotlinx.cinterop.value
 import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.Foundation.NSData
 import platform.Foundation.NSDate
+import platform.Foundation.NSError
 import platform.Foundation.NSFileHandle
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSNumber
@@ -22,11 +24,8 @@ import platform.Foundation.NSURLFileSizeKey
 import platform.Foundation.NSURLIsDirectoryKey
 import platform.Foundation.URLByAppendingPathComponent
 import platform.Foundation.base64EncodedStringWithOptions
-import platform.Foundation.closeFile
 import platform.Foundation.create
 import platform.Foundation.fileHandleForReadingFromURL
-import platform.Foundation.readDataOfLength
-import platform.Foundation.seekToFileOffset
 import platform.Foundation.timeIntervalSince1970
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
@@ -94,11 +93,23 @@ internal class IosFolderAccess(private val presenter: () -> UIViewController?) :
         val size = url.entry().size ?: 0
         val handle = NSFileHandle.fileHandleForReadingFromURL(url, error = null)
             ?: throw FolderException("device_error", "The phone could not open \"${path.joinToString("/")}\".")
+        // The methods with an error out-parameter: the older ones raise an Objective-C exception
+        // when reading fails (say, a cloud file that isn't downloaded), which crashes the app.
         try {
-            handle.seekToFileOffset(offset.coerceAtMost(size).toULong())
-            FileBytes(size, handle.readDataOfLength(length.toULong()).toByteArray())
+            memScoped {
+                val error = alloc<ObjCObjectVar<NSError?>>()
+                val data = if (handle.seekToOffset(offset.coerceAtMost(size).toULong(), error.ptr)) {
+                    handle.readDataUpToLength(length.toULong(), error.ptr)
+                } else {
+                    null
+                }
+                if (error.value != null) {
+                    throw FolderException("device_error", "The phone could not read \"${path.joinToString("/")}\".")
+                }
+                FileBytes(size, data?.toByteArray() ?: ByteArray(0))
+            }
         } finally {
-            handle.closeFile()
+            handle.closeAndReturnError(null)
         }
     }
 
@@ -106,12 +117,16 @@ internal class IosFolderAccess(private val presenter: () -> UIViewController?) :
     override fun release(location: String) = Unit
 
     private fun <T> inFolder(location: String, use: (NSURL) -> T): T {
-        val root = resolve(location) ?: throw FolderException(
+        val needsPermission = FolderException(
             "needs_permission",
             "The phone no longer lets the app open this folder. Pick it again.",
         )
+        val root = resolve(location) ?: throw needsPermission
         val scoped = root.startAccessingSecurityScopedResource()
         try {
+            // A bookmark can still resolve when the app may no longer open the folder (or its
+            // provider is gone); then nothing inside it can be found, and picking it again helps.
+            if (!root.checkResourceIsReachableAndReturnError(null)) throw needsPermission
             return use(root)
         } finally {
             if (scoped) root.stopAccessingSecurityScopedResource()
