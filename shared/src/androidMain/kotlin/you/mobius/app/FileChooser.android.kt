@@ -81,6 +81,9 @@ internal class FileChooser(private val context: Context, private val recentUploa
         screen = null
         pending.finish(null)
         pending.callback = callback
+        // A page's showDirectoryPicker(), where WebView supports it, wants a folder: the system
+        // picker hands back the folder's tree URI, which WebView opens itself.
+        if (params.mode == MODE_OPEN_FOLDER) return launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE))
         val request = FileRequest(params)
         when (request.source(params.isCaptureEnabled)) {
             FileSource.Camera -> launch(
@@ -144,6 +147,9 @@ internal class FileChooser(private val context: Context, private val recentUploa
 }
 
 private enum class FileSource { Camera, Photos, Files }
+
+/** FileChooserParams.MODE_OPEN_FOLDER, which the SDK only names from API level 37. */
+private const val MODE_OPEN_FOLDER = 2
 
 internal class Capture(val file: File, val uri: Uri)
 

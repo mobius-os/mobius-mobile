@@ -27,6 +27,10 @@ class AccountTest {
         override fun putString(key: String, value: String) {
             values[key] = value
         }
+
+        override fun remove(key: String) {
+            values.remove(key)
+        }
     }
 
     private class MemoryTokenStore(var token: String? = null) : TokenStore {
