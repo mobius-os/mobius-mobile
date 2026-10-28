@@ -125,7 +125,8 @@ private const val NOTIFICATION_ID = 1
 /**
  * Background tracking. A foreground service of type location keeps getting positions with
  * only "while using the app" permission, as long as it was started while the app was on screen.
- * It stops when tracking stops or no longer asks for the background.
+ * It stops when tracking stops or no longer asks for the background, and when the user closes the
+ * app (swipes it away from recent apps), as iOS does.
  */
 class LocationService : Service() {
     private val scope = MainScope()
@@ -157,6 +158,12 @@ class LocationService : Service() {
         if (LocationBridge.session.value?.options?.background != true) stopSelf()
         // Tracking state is in memory only, so there's nothing to resume after the process dies.
         return START_NOT_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        LocationBridge.stop()
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
