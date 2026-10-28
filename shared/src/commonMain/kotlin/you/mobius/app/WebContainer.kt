@@ -8,8 +8,9 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeGestures
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -47,9 +48,18 @@ expect fun PlatformWebView(url: String, onSignOut: () -> Unit, modifier: Modifie
 internal expect val webViewInsets: WindowInsets
     @Composable get
 
-/** `safeContent` without the keyboard. */
-internal val WindowInsets.Companion.safeContentWithoutIme: WindowInsets
-    @Composable get() = systemBars.union(displayCutout).union(safeGestures)
+/**
+ * What every screen keeps clear: the system bars, cutout and the gesture areas that always win
+ * (the home indicator), without the keyboard. Not `safeGestures` (as in `safeContent`): with
+ * gesture navigation, its back-swipe strips along the left and right edges would leave the
+ * screens with bars on both sides.
+ */
+internal val WindowInsets.Companion.screenInsetsWithoutIme: WindowInsets
+    @Composable get() = systemBars.union(displayCutout).union(mandatorySystemGestures)
+
+/** [screenInsetsWithoutIme] and the keyboard, for the native screens. */
+internal val WindowInsets.Companion.screenInsets: WindowInsets
+    @Composable get() = screenInsetsWithoutIme.union(ime)
 
 internal val CloseIcon: ImageVector by lazy {
     ImageVector.Builder(
