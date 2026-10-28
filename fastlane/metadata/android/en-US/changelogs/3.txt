@@ -1,0 +1,1 @@
+Pages now use the full width of the screen on phones with gesture navigation, without bars on the sides.

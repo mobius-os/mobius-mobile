@@ -1,0 +1,1 @@
+Closing the app now stops location tracking. Tracking only continues in the background while the app is open in the background, with a notification shown.
