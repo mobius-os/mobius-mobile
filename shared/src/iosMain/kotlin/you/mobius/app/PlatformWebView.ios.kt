@@ -52,7 +52,7 @@ import platform.objc.sel_registerName
 // WKWebView handles the keyboard itself, like Safari: it stays full size under the keyboard
 // and scrolls the focused field into view.
 internal actual val webViewInsets: WindowInsets
-    @Composable get() = WindowInsets.safeContentWithoutIme
+    @Composable get() = WindowInsets.screenInsetsWithoutIme
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable

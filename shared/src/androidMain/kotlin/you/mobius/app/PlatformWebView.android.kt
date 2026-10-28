@@ -49,7 +49,7 @@ import org.json.JSONObject
 // for the keyboard, but straight to the final height rather than following the animation.
 @OptIn(ExperimentalLayoutApi::class)
 internal actual val webViewInsets: WindowInsets
-    @Composable get() = WindowInsets.safeContentWithoutIme.union(WindowInsets.imeAnimationTarget)
+    @Composable get() = WindowInsets.screenInsetsWithoutIme.union(WindowInsets.imeAnimationTarget)
 
 private const val PLATFORM = "android"
 
