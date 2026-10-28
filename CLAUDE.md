@@ -9,6 +9,7 @@ Kotlin Multiplatform + Compose Multiplatform app targeting Android and iOS (no d
 ## Commands
 
 - Build Android debug APK: `./gradlew :androidApp:assembleDebug`
+- Build the Google Play bundle: `./gradlew :androidApp:bundleRelease` → `androidApp/build/outputs/bundle/release/androidApp-release.aab`. It is signed with the upload key from the git-ignored `keystore.properties` at the repo root (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`; `storeFile` is relative to the repo root or absolute); without that file the bundle is unsigned. Raise `versionCode` in `androidApp/build.gradle.kts` before every upload.
 - Android/host tests: `./gradlew :shared:testAndroidHostTest`
 - iOS simulator tests: `./gradlew :shared:iosSimulatorArm64Test`
 - Single test: `./gradlew :shared:testAndroidHostTest --tests "you.mobius.app.SharedCommonTest"` (append `.methodName` for one method)
