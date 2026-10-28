@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -10,6 +11,14 @@ plugins {
 if (file("google-services.json").exists()) {
     apply(plugin = libs.plugins.googleServices.get().pluginId)
 }
+
+// Release signing uses the upload key described in keystore.properties at the repo root
+// (storeFile, storePassword, keyAlias, keyPassword; kept out of git).
+// Without it release builds are unsigned and Google Play won't accept them.
+val keystoreProperties =
+    rootProject.file("keystore.properties").takeIf { it.exists() }?.let { file ->
+        Properties().apply { file.inputStream().use { load(it) } }
+    }
 
 kotlin {
     compilerOptions {
@@ -41,6 +50,16 @@ android {
         versionCode = 1
         versionName = "1.0"
     }
+    keystoreProperties?.let { props ->
+        signingConfigs {
+            create("release") {
+                storeFile = rootProject.file(props.getProperty("storeFile"))
+                storePassword = props.getProperty("storePassword")
+                keyAlias = props.getProperty("keyAlias")
+                keyPassword = props.getProperty("keyPassword")
+            }
+        }
+    }
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -48,6 +67,7 @@ android {
     }
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
