@@ -56,7 +56,7 @@ internal actual val webViewInsets: WindowInsets
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable
-actual fun PlatformWebView(url: String, onSignOut: () -> Unit, modifier: Modifier) {
+actual fun PlatformWebView(url: String, firstPage: String, onSignOut: () -> Unit, modifier: Modifier) {
     val currentOnSignOut by rememberUpdatedState(onSignOut)
     // Gesture recognizers hold their target and delegate weakly too.
     val edgeSwipeBack = remember { EdgeSwipeBack() }
@@ -84,7 +84,7 @@ actual fun PlatformWebView(url: String, onSignOut: () -> Unit, modifier: Modifie
                 edgeSwipeBack.attachTo(this)
                 hideKeyboardAccessoryBar()
                 nativeBridge?.attachTo(this)
-                NSURL.URLWithString(url)?.let { loadRequest(NSURLRequest.requestWithURL(it)) }
+                NSURL.URLWithString(firstPage)?.let { loadRequest(NSURLRequest.requestWithURL(it)) }
             }
         },
         // The content controller holds the bridge strongly, and the bridge holds the web view.

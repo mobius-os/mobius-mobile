@@ -57,6 +57,13 @@ class FakeMobiusAccountService(private val config: () -> FakeServerConfig, priva
         return FakeWorkspaces.take(config.workspaces)
     }
 
+    /** Opens the workspace straight away: the fake sign-in has no web session to hand over. */
+    override suspend fun webSession(token: String, returnTo: String): String {
+        delay(latencyMillis)
+        if (token != FAKE_TOKEN) throw AccountException.Unauthorized()
+        return returnTo
+    }
+
     override suspend fun revoke(token: String) {
         delay(latencyMillis)
     }

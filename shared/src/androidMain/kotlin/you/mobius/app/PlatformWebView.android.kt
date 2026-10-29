@@ -55,12 +55,12 @@ private const val PLATFORM = "android"
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-actual fun PlatformWebView(url: String, onSignOut: () -> Unit, modifier: Modifier) {
+actual fun PlatformWebView(url: String, firstPage: String, onSignOut: () -> Unit, modifier: Modifier) {
     var webView by remember { mutableStateOf<WebView?>(null) }
     // A web view whose renderer is gone can't be used again, so it's replaced with a new one,
     // which reopens the page it was on.
     var webViewRestarts by remember { mutableIntStateOf(0) }
-    var startUrl by remember(url) { mutableStateOf(url) }
+    var startUrl by remember(firstPage) { mutableStateOf(firstPage) }
     val currentOnSignOut by rememberUpdatedState(onSignOut)
     val activity = LocalActivity.current
     val origin = originOf(url)

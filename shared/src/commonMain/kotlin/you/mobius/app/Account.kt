@@ -79,15 +79,18 @@ private const val PROFILE_NAME_KEY = "account_name"
 private const val PROFILE_EMAIL_KEY = "account_email"
 private const val WORKSPACE_URLS_KEY = "account_workspace_urls"
 private const val LAST_WORKSPACE_KEY = "account_last_workspace"
+private const val WEB_SESSIONS_KEY = "account_web_sessions"
 
 /**
  * The signed-in mobius.you account: the token in [tokens], the profile and the workspace
- * addresses (for notification taps) in [store].
+ * addresses (for notification taps) in [store]. With [webSessionHandoff], the web view is signed in
+ * with it too ([needsWebSession]).
  */
 class Account(
     private val service: MobiusAccountService,
     private val tokens: TokenStore,
     private val store: KeyValueStore,
+    private val webSessionHandoff: Boolean = WEB_SESSION_HANDOFF,
 ) {
     private var token: String? = tokens.load()
     private val _state = MutableStateFlow(
@@ -100,13 +103,43 @@ class Account(
         get() = if (token == null) {
             emptyList()
         } else {
-            store.getString(WORKSPACE_URLS_KEY)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+            storedLines(WORKSPACE_URLS_KEY)
         }
 
     /** The workspace the user opened last, to open again on launch; only one of the account's own. */
     var lastWorkspace: String?
         get() = store.getString(LAST_WORKSPACE_KEY)?.takeIf { it in workspaceUrls }
         set(value) = store.putString(LAST_WORKSPACE_KEY, value.orEmpty())
+
+    /** The workspaces the web view was signed in to since the user signed in to the app. */
+    private val webSessions: Set<String>
+        get() = storedLines(WEB_SESSIONS_KEY).toSet()
+
+    /**
+     * Whether [workspace] should open through [webSessionUrl] first: the web view keeps its own
+     * cookies, so after signing in to the app it isn't signed in to mobius.you yet.
+     */
+    fun needsWebSession(workspace: String): Boolean = webSessionHandoff && token != null && workspace !in webSessions
+
+    /**
+     * The page to open [workspace] with so that it starts on [page] signed in: a one-time mobius.you
+     * link, or [page] itself if that can't be had (offline), and the workspace asks to sign in as
+     * before. Null if the server rejected the token; [state] is then signed out.
+     */
+    suspend fun webSessionUrl(workspace: String, page: String): String? {
+        val current = token ?: return null
+        return try {
+            service.webSession(current, page).also {
+                store.putString(WEB_SESSIONS_KEY, (webSessions + workspace).joinToString("\n"))
+            }
+        } catch (_: AccountException.Unauthorized) {
+            // Only if it's still the same session; the user may have signed out and in meanwhile.
+            if (token == current) forget(SignOutReason.SessionExpired)
+            null
+        } catch (_: AccountException) {
+            page
+        }
+    }
 
     /** With [forceLogin], the login page shows even if the browser is signed in, to use another account. */
     suspend fun signIn(sheet: AuthSheet, device: DeviceInfo, forceLogin: Boolean = false): SignInResult {
@@ -134,6 +167,8 @@ class Account(
         tokens.save(session.token)
         token = session.token
         saveProfile(session.account)
+        // A new session: the web view may still be signed in as whoever used the app before.
+        store.putString(WEB_SESSIONS_KEY, "")
         _state.value = AccountState.SignedIn(session.account)
         return SignInResult.Success
     }
@@ -168,11 +203,18 @@ class Account(
     private fun forget(reason: SignOutReason?) {
         tokens.clear()
         token = null
-        listOf(PROFILE_ID_KEY, PROFILE_NAME_KEY, PROFILE_EMAIL_KEY, WORKSPACE_URLS_KEY, LAST_WORKSPACE_KEY).forEach {
-            store.putString(it, "")
-        }
+        listOf(
+            PROFILE_ID_KEY,
+            PROFILE_NAME_KEY,
+            PROFILE_EMAIL_KEY,
+            WORKSPACE_URLS_KEY,
+            LAST_WORKSPACE_KEY,
+            WEB_SESSIONS_KEY,
+        ).forEach { store.putString(it, "") }
         _state.value = AccountState.SignedOut(reason)
     }
+
+    private fun storedLines(key: String) = store.getString(key)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
 
     private fun loadProfile() = AccountProfile(
         id = store.getString(PROFILE_ID_KEY).orEmpty(),
