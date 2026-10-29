@@ -55,13 +55,20 @@ private const val PLATFORM = "android"
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-actual fun PlatformWebView(url: String, firstPage: String, onSignOut: () -> Unit, modifier: Modifier) {
+actual fun PlatformWebView(
+    url: String,
+    firstPage: String,
+    onWorkspaceLoaded: () -> Unit,
+    onSignOut: () -> Unit,
+    modifier: Modifier,
+) {
     var webView by remember { mutableStateOf<WebView?>(null) }
     // A web view whose renderer is gone can't be used again, so it's replaced with a new one,
     // which reopens the page it was on.
     var webViewRestarts by remember { mutableIntStateOf(0) }
     var startUrl by remember(firstPage) { mutableStateOf(firstPage) }
     val currentOnSignOut by rememberUpdatedState(onSignOut)
+    val currentOnWorkspaceLoaded by rememberUpdatedState(onWorkspaceLoaded)
     val activity = LocalActivity.current
     val origin = originOf(url)
 
@@ -154,6 +161,7 @@ actual fun PlatformWebView(url: String, firstPage: String, onSignOut: () -> Unit
                                 startUrl = view.url ?: startUrl
                                 webViewRestarts++
                             },
+                            onPageFinished = { if (originOf(it) == origin) currentOnWorkspaceLoaded() },
                         )
                         webChromeClient = FileChooserClient(fileChooser::show)
                         if (origin != null) {
@@ -287,7 +295,10 @@ private fun WebView.canGoBackWithinSite(): Boolean {
  * even though onRenderProcessGone is implemented here, hence the suppression.
  */
 @SuppressLint("MissingOnRenderProcessGone")
-private class CookieFlushingClient(private val onRendererGone: (WebView) -> Unit) : WebViewClient() {
+private class CookieFlushingClient(
+    private val onRendererGone: (WebView) -> Unit,
+    private val onPageFinished: (String) -> Unit,
+) : WebViewClient() {
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
         onRendererGone(view)
         return true
@@ -297,5 +308,6 @@ private class CookieFlushingClient(private val onRendererGone: (WebView) -> Unit
         // Save sign-in cookies to disk now rather than on Android's periodic timer,
         // so they survive the app being closed right after logging in.
         CookieManager.getInstance().flush()
+        onPageFinished(url.orEmpty())
     }
 }

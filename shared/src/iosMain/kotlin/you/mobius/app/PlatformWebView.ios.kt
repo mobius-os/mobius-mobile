@@ -37,6 +37,8 @@ import platform.UIKit.UIRectEdgeLeft
 import platform.UIKit.UIScreenEdgePanGestureRecognizer
 import platform.UIKit.UIView
 import platform.WebKit.WKContentWorld
+import platform.WebKit.WKNavigation
+import platform.WebKit.WKNavigationDelegateProtocol
 import platform.WebKit.WKScriptMessage
 import platform.WebKit.WKScriptMessageHandlerWithReplyProtocol
 import platform.WebKit.WKUserContentController
@@ -56,8 +58,17 @@ internal actual val webViewInsets: WindowInsets
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable
-actual fun PlatformWebView(url: String, firstPage: String, onSignOut: () -> Unit, modifier: Modifier) {
+actual fun PlatformWebView(
+    url: String,
+    firstPage: String,
+    onWorkspaceLoaded: () -> Unit,
+    onSignOut: () -> Unit,
+    modifier: Modifier,
+) {
     val currentOnSignOut by rememberUpdatedState(onSignOut)
+    val currentOnWorkspaceLoaded by rememberUpdatedState(onWorkspaceLoaded)
+    // The web view holds its navigation delegate weakly.
+    val workspaceLoads = remember(url) { WorkspaceLoads(originOf(url)) { currentOnWorkspaceLoaded() } }
     // Gesture recognizers hold their target and delegate weakly too.
     val edgeSwipeBack = remember { EdgeSwipeBack() }
     val nativeBridge = remember(url) { originOf(url)?.let { NativeBridge(it) { currentOnSignOut() } } }
@@ -82,6 +93,7 @@ actual fun PlatformWebView(url: String, firstPage: String, onSignOut: () -> Unit
                 backgroundColor = UIColor.blackColor
                 scrollView.backgroundColor = UIColor.blackColor
                 edgeSwipeBack.attachTo(this)
+                navigationDelegate = workspaceLoads
                 hideKeyboardAccessoryBar()
                 nativeBridge?.attachTo(this)
                 NSURL.URLWithString(firstPage)?.let { loadRequest(NSURLRequest.requestWithURL(it)) }
@@ -96,6 +108,15 @@ actual fun PlatformWebView(url: String, firstPage: String, onSignOut: () -> Unit
 }
 
 private const val PLATFORM = "ios"
+
+/** Runs [onLoaded] each time a page of [origin] has loaded. */
+private class WorkspaceLoads(private val origin: String?, private val onLoaded: () -> Unit) :
+    NSObject(),
+    WKNavigationDelegateProtocol {
+    override fun webView(webView: WKWebView, didFinishNavigation: WKNavigation?) {
+        if (origin != null && originOf(webView.URL?.absoluteString.orEmpty()) == origin) onLoaded()
+    }
+}
 
 /** Adds `window.MobiusNative` (see [bridgeScript]) to the pages of [origin], and only to those. */
 private class NativeBridge(val origin: String, private val onSignOut: () -> Unit) :

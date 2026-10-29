@@ -132,6 +132,8 @@ fun App() {
                     else -> WebContainer(
                         url = page,
                         firstPage = first,
+                        // Only now that the link took the web view to the workspace is it signed in.
+                        onWorkspaceLoaded = { if (first != page) account.webSessionDone(url) },
                         // Signed out in the page: sign out of the app too, which shows the start screen.
                         onSignOut = {
                             openWorkspace(null, null)

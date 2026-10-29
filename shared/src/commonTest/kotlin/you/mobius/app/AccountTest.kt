@@ -317,7 +317,7 @@ class AccountTest {
     }
 
     @Test
-    fun webSessionHandsOffOncePerWorkspace() = runTest {
+    fun webSessionHandsOffUntilTheLinkIsUsed() = runTest {
         var body = ""
         val service = webSessionService(HttpStatusCode.OK) { body = it }
         val account = Account(service, MemoryTokenStore("saved-token"), MemoryStore(), webSessionHandoff = true)
@@ -326,8 +326,23 @@ class AccountTest {
         val first = account.webSessionUrl("https://acme.example", "https://acme.example/chat/1")
         assertEquals("https://www.mobius.you/app/v1/web-session/consume?code=c1", first)
         assertEquals("""{"return_to":"https://acme.example/chat/1"}""", body)
+        // The link was issued but not used yet (offline, app closed): opening again asks for a new one.
+        assertTrue(account.needsWebSession("https://acme.example"))
+
+        account.webSessionDone("https://acme.example")
         assertFalse(account.needsWebSession("https://acme.example"))
         assertTrue(account.needsWebSession("https://other.example"))
+    }
+
+    @Test
+    fun unusedWebSessionLinkIsAskedForAgainAfterRelaunch() = runTest {
+        val tokens = MemoryTokenStore("saved-token")
+        val store = MemoryStore()
+        val account = Account(webSessionService(HttpStatusCode.OK), tokens, store, webSessionHandoff = true)
+        account.webSessionUrl("https://acme.example", "https://acme.example")
+
+        val relaunched = Account(webSessionService(HttpStatusCode.OK), tokens, store, webSessionHandoff = true)
+        assertTrue(relaunched.needsWebSession("https://acme.example"))
     }
 
     @Test
@@ -355,6 +370,7 @@ class AccountTest {
         val store = MemoryStore()
         val account = Account(webSessionService(HttpStatusCode.OK), tokens, store, webSessionHandoff = true)
         account.webSessionUrl("https://acme.example", "https://acme.example")
+        account.webSessionDone("https://acme.example")
         account.signOut()
 
         tokens.token = "saved-token"

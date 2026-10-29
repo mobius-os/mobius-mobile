@@ -111,13 +111,14 @@ class Account(
         get() = store.getString(LAST_WORKSPACE_KEY)?.takeIf { it in workspaceUrls }
         set(value) = store.putString(LAST_WORKSPACE_KEY, value.orEmpty())
 
-    /** The workspaces the web view was signed in to since the user signed in to the app. */
+    /** The workspaces whose web session link the web view used since the user signed in to the app. */
     private val webSessions: Set<String>
         get() = storedLines(WEB_SESSIONS_KEY).toSet()
 
     /**
      * Whether [workspace] should open through [webSessionUrl] first: the web view keeps its own
-     * cookies, so after signing in to the app it isn't signed in to mobius.you yet.
+     * cookies, so after signing in to the app it isn't signed in to mobius.you yet. Stays true until
+     * [webSessionDone], so a link that was never used (offline, app closed) is asked for again.
      */
     fun needsWebSession(workspace: String): Boolean = webSessionHandoff && token != null && workspace !in webSessions
 
@@ -129,9 +130,7 @@ class Account(
     suspend fun webSessionUrl(workspace: String, page: String): String? {
         val current = token ?: return null
         return try {
-            service.webSession(current, page).also {
-                store.putString(WEB_SESSIONS_KEY, (webSessions + workspace).joinToString("\n"))
-            }
+            service.webSession(current, page)
         } catch (_: AccountException.Unauthorized) {
             // Only if it's still the same session; the user may have signed out and in meanwhile.
             if (token == current) forget(SignOutReason.SessionExpired)
@@ -139,6 +138,12 @@ class Account(
         } catch (_: AccountException) {
             page
         }
+    }
+
+    /** The web view got to [workspace] through the [webSessionUrl] link, so it's signed in to mobius.you. */
+    fun webSessionDone(workspace: String) {
+        if (token == null || workspace in webSessions) return
+        store.putString(WEB_SESSIONS_KEY, (webSessions + workspace).joinToString("\n"))
     }
 
     /** With [forceLogin], the login page shows even if the browser is signed in, to use another account. */
