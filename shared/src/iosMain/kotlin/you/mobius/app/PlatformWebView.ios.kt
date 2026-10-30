@@ -24,11 +24,12 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.CoreGraphics.CGRectZero
+import platform.Foundation.NSMutableURLRequest
 import platform.Foundation.NSNumber
 import platform.Foundation.NSSelectorFromString
 import platform.Foundation.NSStringFromClass
 import platform.Foundation.NSURL
-import platform.Foundation.NSURLRequest
+import platform.Foundation.setValue
 import platform.UIKit.UIColor
 import platform.UIKit.UIGestureRecognizer
 import platform.UIKit.UIGestureRecognizerDelegateProtocol
@@ -60,7 +61,7 @@ internal actual val webViewInsets: WindowInsets
 @Composable
 actual fun PlatformWebView(
     url: String,
-    firstPage: String,
+    firstPage: FirstPage,
     onWorkspaceLoaded: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier,
@@ -96,7 +97,11 @@ actual fun PlatformWebView(
                 navigationDelegate = workspaceLoads
                 hideKeyboardAccessoryBar()
                 nativeBridge?.attachTo(this)
-                NSURL.URLWithString(firstPage)?.let { loadRequest(NSURLRequest.requestWithURL(it)) }
+                NSURL.URLWithString(firstPage.url)?.let { address ->
+                    val request = NSMutableURLRequest(uRL = address)
+                    firstPage.headers.forEach { (name, value) -> request.setValue(value, forHTTPHeaderField = name) }
+                    loadRequest(request)
+                }
             }
         },
         // The content controller holds the bridge strongly, and the bridge holds the web view.

@@ -22,9 +22,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-/** Shows [url], a workspace page, starting on [firstPage] (see [Account.webSessionUrl]). */
+/** Shows [url], a workspace page, starting on [firstPage] (see [Account.webSessionPage]). */
 @Composable
-fun WebContainer(url: String, firstPage: String, onWorkspaceLoaded: () -> Unit, onSignOut: () -> Unit) {
+fun WebContainer(url: String, firstPage: FirstPage, onWorkspaceLoaded: () -> Unit, onSignOut: () -> Unit) {
     PlatformWebView(
         url = url,
         firstPage = firstPage,
@@ -46,7 +46,7 @@ fun WebContainer(url: String, firstPage: String, onWorkspaceLoaded: () -> Unit, 
 @Composable
 expect fun PlatformWebView(
     url: String,
-    firstPage: String,
+    firstPage: FirstPage,
     onWorkspaceLoaded: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier,

@@ -57,7 +57,7 @@ private const val PLATFORM = "android"
 @Composable
 actual fun PlatformWebView(
     url: String,
-    firstPage: String,
+    firstPage: FirstPage,
     onWorkspaceLoaded: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier,
@@ -66,7 +66,7 @@ actual fun PlatformWebView(
     // A web view whose renderer is gone can't be used again, so it's replaced with a new one,
     // which reopens the page it was on.
     var webViewRestarts by remember { mutableIntStateOf(0) }
-    var startUrl by remember(firstPage) { mutableStateOf(firstPage) }
+    var startPage by remember(firstPage) { mutableStateOf(firstPage) }
     val currentOnSignOut by rememberUpdatedState(onSignOut)
     val currentOnWorkspaceLoaded by rememberUpdatedState(onWorkspaceLoaded)
     val activity = LocalActivity.current
@@ -158,7 +158,8 @@ actual fun PlatformWebView(
                         cookies.setAcceptThirdPartyCookies(this, true)
                         webViewClient = CookieFlushingClient(
                             onRendererGone = { view ->
-                                startUrl = view.url ?: startUrl
+                                // Without the first page's headers: a one-time code is used up.
+                                startPage = FirstPage(view.url ?: startPage.url)
                                 webViewRestarts++
                             },
                             onPageFinished = { if (originOf(it) == origin) currentOnWorkspaceLoaded() },
@@ -173,7 +174,7 @@ actual fun PlatformWebView(
                                 scope = scope,
                             )
                         }
-                        loadUrl(startUrl)
+                        loadUrl(startPage.url, startPage.headers)
                         webView = this
                     }
                 },

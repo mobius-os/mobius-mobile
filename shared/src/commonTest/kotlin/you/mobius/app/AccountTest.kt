@@ -299,7 +299,8 @@ class AccountTest {
                 onRequest((request.body as TextContent).text)
                 if (status.value == 200) {
                     respond(
-                        """{"url":"https://www.mobius.you/app/v1/web-session/consume?code=c1","expires_in":60}""",
+                        """{"url":"https://www.mobius.you/app/v1/web-session/consume",""" +
+                            """"headers":{"Mobius-Web-Session-Code":"c1"},"expires_in":60}""",
                         status,
                         headersOf(HttpHeaders.ContentType, "application/json"),
                     )
@@ -323,8 +324,12 @@ class AccountTest {
         val account = Account(service, MemoryTokenStore("saved-token"), MemoryStore(), webSessionHandoff = true)
         assertTrue(account.needsWebSession("https://acme.example"))
 
-        val first = account.webSessionUrl("https://acme.example", "https://acme.example/chat/1")
-        assertEquals("https://www.mobius.you/app/v1/web-session/consume?code=c1", first)
+        val first = account.webSessionPage("https://acme.example", "https://acme.example/chat/1")
+        // The code goes in a header on the first load, never in the link.
+        assertEquals(
+            FirstPage("https://www.mobius.you/app/v1/web-session/consume", mapOf("Mobius-Web-Session-Code" to "c1")),
+            first,
+        )
         assertEquals("""{"return_to":"https://acme.example/chat/1"}""", body)
         // The link was issued but not used yet (offline, app closed): opening again asks for a new one.
         assertTrue(account.needsWebSession("https://acme.example"))
@@ -339,7 +344,7 @@ class AccountTest {
         val tokens = MemoryTokenStore("saved-token")
         val store = MemoryStore()
         val account = Account(webSessionService(HttpStatusCode.OK), tokens, store, webSessionHandoff = true)
-        account.webSessionUrl("https://acme.example", "https://acme.example")
+        account.webSessionPage("https://acme.example", "https://acme.example")
 
         val relaunched = Account(webSessionService(HttpStatusCode.OK), tokens, store, webSessionHandoff = true)
         assertTrue(relaunched.needsWebSession("https://acme.example"))
@@ -349,7 +354,10 @@ class AccountTest {
     fun webSessionFailureOpensThePageAndTriesAgainNextTime() = runTest {
         val service = webSessionService(HttpStatusCode.ServiceUnavailable)
         val account = Account(service, MemoryTokenStore("saved-token"), MemoryStore(), webSessionHandoff = true)
-        assertEquals("https://acme.example", account.webSessionUrl("https://acme.example", "https://acme.example"))
+        assertEquals(
+            FirstPage("https://acme.example"),
+            account.webSessionPage("https://acme.example", "https://acme.example"),
+        )
         assertTrue(account.needsWebSession("https://acme.example"))
         assertIs<AccountState.SignedIn>(account.state.value)
     }
@@ -358,7 +366,7 @@ class AccountTest {
     fun webSessionUnauthorizedSignsOut() = runTest {
         val tokens = MemoryTokenStore("saved-token")
         val account = Account(webSessionService(HttpStatusCode.Unauthorized), tokens, MemoryStore(), true)
-        assertNull(account.webSessionUrl("https://acme.example", "https://acme.example"))
+        assertNull(account.webSessionPage("https://acme.example", "https://acme.example"))
         assertNull(tokens.token)
         assertEquals(AccountState.SignedOut(SignOutReason.SessionExpired), account.state.value)
         assertFalse(account.needsWebSession("https://acme.example"))
@@ -369,7 +377,7 @@ class AccountTest {
         val tokens = MemoryTokenStore("saved-token")
         val store = MemoryStore()
         val account = Account(webSessionService(HttpStatusCode.OK), tokens, store, webSessionHandoff = true)
-        account.webSessionUrl("https://acme.example", "https://acme.example")
+        account.webSessionPage("https://acme.example", "https://acme.example")
         account.webSessionDone("https://acme.example")
         account.signOut()
 

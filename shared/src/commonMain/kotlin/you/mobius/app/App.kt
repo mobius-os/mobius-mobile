@@ -117,10 +117,12 @@ fun App() {
             else -> key(url, startUrl) {
                 val page = startUrl ?: url
                 // Null while the web view is being signed in to mobius.you, so the workspace doesn't ask again.
-                var firstPage by remember { mutableStateOf(page.takeUnless { account.needsWebSession(url) }) }
+                var firstPage by remember {
+                    mutableStateOf(if (account.needsWebSession(url)) null else FirstPage(page))
+                }
                 LaunchedEffect(Unit) {
                     if (firstPage != null) return@LaunchedEffect
-                    val first = account.webSessionUrl(url, page)
+                    val first = account.webSessionPage(url, page)
                     // Null when the token was rejected: back to the start screen, which says why.
                     if (first != null) firstPage = first else openWorkspace(null, null)
                 }
@@ -132,8 +134,8 @@ fun App() {
                     else -> WebContainer(
                         url = page,
                         firstPage = first,
-                        // Only now that the link took the web view to the workspace is it signed in.
-                        onWorkspaceLoaded = { if (first != page) account.webSessionDone(url) },
+                        // Only now that the hand-off took the web view to the workspace is it signed in.
+                        onWorkspaceLoaded = { if (first.url != page) account.webSessionDone(url) },
                         // Signed out in the page: sign out of the app too, which shows the start screen.
                         onSignOut = {
                             openWorkspace(null, null)

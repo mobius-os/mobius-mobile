@@ -116,7 +116,7 @@ class Account(
         get() = storedLines(WEB_SESSIONS_KEY).toSet()
 
     /**
-     * Whether [workspace] should open through [webSessionUrl] first: the web view keeps its own
+     * Whether [workspace] should open through [webSessionPage] first: the web view keeps its own
      * cookies, so after signing in to the app it isn't signed in to mobius.you yet. Stays true until
      * [webSessionDone], so a link that was never used (offline, app closed) is asked for again.
      */
@@ -124,10 +124,10 @@ class Account(
 
     /**
      * The page to open [workspace] with so that it starts on [page] signed in: a one-time mobius.you
-     * link, or [page] itself if that can't be had (offline), and the workspace asks to sign in as
+     * page, or [page] itself if that can't be had (offline), and the workspace asks to sign in as
      * before. Null if the server rejected the token; [state] is then signed out.
      */
-    suspend fun webSessionUrl(workspace: String, page: String): String? {
+    suspend fun webSessionPage(workspace: String, page: String): FirstPage? {
         val current = token ?: return null
         return try {
             service.webSession(current, page)
@@ -136,11 +136,11 @@ class Account(
             if (token == current) forget(SignOutReason.SessionExpired)
             null
         } catch (_: AccountException) {
-            page
+            FirstPage(page)
         }
     }
 
-    /** The web view got to [workspace] through the [webSessionUrl] link, so it's signed in to mobius.you. */
+    /** The web view got to [workspace] through the [webSessionPage] page, so it's signed in to mobius.you. */
     fun webSessionDone(workspace: String) {
         if (token == null || workspace in webSessions) return
         store.putString(WEB_SESSIONS_KEY, (webSessions + workspace).joinToString("\n"))
