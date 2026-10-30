@@ -428,11 +428,15 @@ class AccountTest {
             putString("sharedFolderMode.f1", "edit")
         }
         var platformWipes = 0
+        var recentFilesSeenByPlatformWipe: String? = null
         val account = Account(
             FakeMobiusAccountService({ FakeServerConfig() }, latencyMillis = 0),
             tokens,
             store,
-            localData = LocalAccountData { platformWipes++ },
+            localData = LocalAccountData {
+                platformWipes++
+                recentFilesSeenByPlatformWipe = store.getString("recent_files")
+            },
         )
         val sheet = FakeAuthSheet()
 
@@ -492,6 +496,16 @@ class AccountTest {
         } finally {
             PushBridge.tokenDeletionHandler = null
         }
+    }
+
+    @Test
+    fun platformWipeRunsWhileTheSavedUploadListStillExists() = runTest {
+        // iOS loads its upload list from the store on first use; on a cold launch that list must
+        // still be there when the platform removes the copies it names.
+        val fixture = DeletionFixture()
+        assertEquals(DeleteAccountResult.Deleted, fixture.delete(FakeAuthAnswer.Approve))
+        assertEquals("content://doc/1\treport.pdf\tapplication/pdf", fixture.recentFilesSeenByPlatformWipe)
+        assertNull(fixture.store.getString("recent_files"))
     }
 
     @Test

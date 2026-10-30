@@ -266,10 +266,7 @@ class Account(
 
     /** Removes everything the app keeps for the deleted account; the server already revoked the token. */
     private suspend fun wipe() {
-        forget(SignOutReason.AccountDeleted)
-        store.forgetRecentFiles()
-        store.forgetSharedFolders()
-        PushBridge.deleteToken()
+        // The platform's copies and grants first, while the saved lists that name them still exist.
         try {
             localData.wipe()
         } catch (e: CancellationException) {
@@ -277,6 +274,10 @@ class Account(
         } catch (_: Exception) {
             // The account is gone either way; what's left can't sign anyone in.
         }
+        forget(SignOutReason.AccountDeleted)
+        store.forgetRecentFiles()
+        store.forgetSharedFolders()
+        PushBridge.deleteToken()
     }
 
     private fun forget(reason: SignOutReason?) {

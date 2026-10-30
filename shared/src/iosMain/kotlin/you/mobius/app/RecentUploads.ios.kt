@@ -37,14 +37,21 @@ internal object RecentUploads {
     var files by mutableStateOf(UserDefaultsStore.loadRecentFiles())
         private set
 
-    private val directory: NSURL? by lazy {
-        val manager = NSFileManager.defaultManager
-        manager.URLForDirectory(NSApplicationSupportDirectory, NSUserDomainMask, null, true, null)
-            ?.URLByAppendingPathComponent("RecentUploads")
-            ?.also {
-                manager.createDirectoryAtURL(it, withIntermediateDirectories = true, attributes = null, error = null)
-            }
-    }
+    // Not cached: [clear] removes the folder, and a later upload must find it again.
+    private val directory: NSURL?
+        get() {
+            val manager = NSFileManager.defaultManager
+            return manager.URLForDirectory(NSApplicationSupportDirectory, NSUserDomainMask, null, true, null)
+                ?.URLByAppendingPathComponent("RecentUploads")
+                ?.also {
+                    manager.createDirectoryAtURL(
+                        it,
+                        withIntermediateDirectories = true,
+                        attributes = null,
+                        error = null,
+                    )
+                }
+        }
 
     private fun url(file: RecentFile): NSURL? = directory?.URLByAppendingPathComponent(file.id)
 
@@ -72,8 +79,15 @@ internal object RecentUploads {
         if (missing.isNotEmpty()) update(files - missing.toSet())
     }
 
-    /** Removes all the copies, when the account is deleted. */
-    fun clear() = update(emptyList())
+    /**
+     * Removes every copy, when the account is deleted. It deletes the whole folder rather than the
+     * listed files, so no copy survives a list that was never loaded or already forgotten.
+     */
+    fun clear() {
+        directory?.let { NSFileManager.defaultManager.removeItemAtURL(it, null) }
+        files = emptyList()
+        UserDefaultsStore.saveRecentFiles(emptyList())
+    }
 
     suspend fun thumbnail(file: RecentFile): ImageBitmap? {
         if (!file.type.startsWith("image/")) return null
