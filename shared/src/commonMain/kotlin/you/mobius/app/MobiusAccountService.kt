@@ -25,6 +25,19 @@ import kotlinx.serialization.json.Json
 const val MOBIUS_BASE_URL = "https://www.mobius.you"
 const val MOBIUS_CLIENT_ID = "mobius-mobile"
 
+/**
+ * Whether opening a workspace first signs the web view in to mobius.you with a one-time link
+ * ([MobiusAccountService.webSession]), so the workspace doesn't ask to sign in again. Off until the
+ * server has the endpoint.
+ */
+const val WEB_SESSION_HANDOFF = false
+
+/**
+ * A page for the web view to open, with [headers] sent when it is first loaded, not again when the
+ * page is reopened later (a one-time code in them is used up by then).
+ */
+data class FirstPage(val url: String, val headers: Map<String, String> = emptyMap())
+
 @Serializable
 data class AccountProfile(val id: String = "", val email: String = "", val name: String = "")
 
@@ -61,6 +74,13 @@ interface MobiusAccountService {
     suspend fun exchange(code: String, codeVerifier: String, device: DeviceInfo): AccountSession
 
     suspend fun workspaces(token: String): List<Workspace>
+
+    /**
+     * A one-time mobius.you page that signs the web view in to the account of [token] and then opens
+     * [returnTo], a page of one of the account's workspaces. Its code travels in a request header,
+     * never in the link, so no other site can send a browser through it.
+     */
+    suspend fun webSession(token: String, returnTo: String): FirstPage
 
     suspend fun revoke(token: String)
 }
@@ -107,6 +127,17 @@ class HttpMobiusAccountService(
     override suspend fun workspaces(token: String): List<Workspace> {
         val response = call { client.get("$baseUrl/api/app/v1/workspaces") { bearerAuth(token) } }
         return decode<WorkspacesResponse>(response).workspaces
+    }
+
+    override suspend fun webSession(token: String, returnTo: String): FirstPage {
+        val response = call {
+            client.post("$baseUrl/app/v1/web-session") {
+                bearerAuth(token)
+                setBody(json(WebSessionRequest(returnTo)))
+            }
+        }
+        val handoff = decode<WebSessionResponse>(response)
+        return FirstPage(handoff.url, handoff.headers)
     }
 
     override suspend fun revoke(token: String) {
@@ -166,6 +197,12 @@ private class TokenResponse(val token: String, val account: AccountProfile = Acc
 
 @Serializable
 private class WorkspacesResponse(val workspaces: List<Workspace> = emptyList())
+
+@Serializable
+private class WebSessionRequest(@SerialName("return_to") val returnTo: String)
+
+@Serializable
+private class WebSessionResponse(val url: String, val headers: Map<String, String> = emptyMap())
 
 @Serializable
 private class RevokeRequest(val token: String)

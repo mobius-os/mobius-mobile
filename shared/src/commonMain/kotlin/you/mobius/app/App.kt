@@ -2,6 +2,7 @@ package you.mobius.app
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
@@ -113,14 +115,34 @@ fun App() {
             }
 
             else -> key(url, startUrl) {
-                WebContainer(
-                    startUrl ?: url,
-                    // Signed out in the page: sign out of the app too, which shows the start screen.
-                    onSignOut = {
-                        openWorkspace(null, null)
-                        scope.launch { account.signOut() }
-                    },
-                )
+                val page = startUrl ?: url
+                // Null while the web view is being signed in to mobius.you, so the workspace doesn't ask again.
+                var firstPage by remember {
+                    mutableStateOf(if (account.needsWebSession(url)) null else FirstPage(page))
+                }
+                LaunchedEffect(Unit) {
+                    if (firstPage != null) return@LaunchedEffect
+                    val first = account.webSessionPage(url, page)
+                    // Null when the token was rejected: back to the start screen, which says why.
+                    if (first != null) firstPage = first else openWorkspace(null, null)
+                }
+                when (val first = firstPage) {
+                    null -> Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = Accent)
+                    }
+
+                    else -> WebContainer(
+                        url = page,
+                        firstPage = first,
+                        // Only now that the hand-off took the web view to the workspace is it signed in.
+                        onWorkspaceLoaded = { if (first.url != page) account.webSessionDone(url) },
+                        // Signed out in the page: sign out of the app too, which shows the start screen.
+                        onSignOut = {
+                            openWorkspace(null, null)
+                            scope.launch { account.signOut() }
+                        },
+                    )
+                }
             }
         }
 

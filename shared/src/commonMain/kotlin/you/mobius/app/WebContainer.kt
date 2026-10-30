@@ -22,10 +22,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
+/** Shows [url], a workspace page, starting on [firstPage] (see [Account.webSessionPage]). */
 @Composable
-fun WebContainer(url: String, onSignOut: () -> Unit) {
+fun WebContainer(url: String, firstPage: FirstPage, onWorkspaceLoaded: () -> Unit, onSignOut: () -> Unit) {
     PlatformWebView(
         url = url,
+        firstPage = firstPage,
+        onWorkspaceLoaded = onWorkspaceLoaded,
         onSignOut = onSignOut,
         modifier = Modifier
             .fillMaxSize()
@@ -36,10 +39,18 @@ fun WebContainer(url: String, onSignOut: () -> Unit) {
 
 /**
  * Back goes back a page within the workspace; there's no way back from it to the workspaces.
- * [onSignOut] runs when the page calls `MobiusNative.signOut()`.
+ * [onSignOut] runs when the page calls `MobiusNative.signOut()`. [url]'s site gets the bridge; the
+ * web view loads [firstPage], which may be a sign-in step on another site that ends on [url].
+ * [onWorkspaceLoaded] runs each time a page of [url]'s site has loaded.
  */
 @Composable
-expect fun PlatformWebView(url: String, onSignOut: () -> Unit, modifier: Modifier)
+expect fun PlatformWebView(
+    url: String,
+    firstPage: FirstPage,
+    onWorkspaceLoaded: () -> Unit,
+    onSignOut: () -> Unit,
+    modifier: Modifier,
+)
 
 /**
  * The web view's padding. Unlike `safeContent`, it must not follow the keyboard frame by frame:

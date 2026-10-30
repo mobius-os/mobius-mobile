@@ -5,8 +5,10 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
+import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -282,6 +284,106 @@ class AccountTest {
         val account = Account(HttpMobiusAccountService(client = client), MemoryTokenStore("saved-token"), MemoryStore())
         assertIs<WorkspacesResult.Failed>(account.loadWorkspaces())
         assertEquals(1, requests)
+    }
+
+    // Web session hand-off
+
+    private fun webSessionService(status: HttpStatusCode, onRequest: (String) -> Unit = {}) = HttpMobiusAccountService(
+        client = HttpClient(
+            MockEngine { request ->
+                // Signing out revokes the token.
+                if (request.url.encodedPath == "/app/v1/revoke") return@MockEngine respond("")
+                assertEquals(HttpMethod.Post, request.method)
+                assertEquals("/app/v1/web-session", request.url.encodedPath)
+                assertEquals("Bearer saved-token", request.headers[HttpHeaders.Authorization])
+                onRequest((request.body as TextContent).text)
+                if (status.value == 200) {
+                    respond(
+                        """{"url":"https://www.mobius.you/app/v1/web-session/consume",""" +
+                            """"headers":{"Mobius-Web-Session-Code":"c1"},"expires_in":60}""",
+                        status,
+                        headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                } else {
+                    respondError(status)
+                }
+            },
+        ),
+    )
+
+    @Test
+    fun webSessionIsOffWithoutTheFlag() {
+        val account = Account(webSessionService(HttpStatusCode.OK), MemoryTokenStore("saved-token"), MemoryStore())
+        assertFalse(account.needsWebSession("https://acme.example"))
+    }
+
+    @Test
+    fun webSessionHandsOffUntilTheLinkIsUsed() = runTest {
+        var body = ""
+        val service = webSessionService(HttpStatusCode.OK) { body = it }
+        val account = Account(service, MemoryTokenStore("saved-token"), MemoryStore(), webSessionHandoff = true)
+        assertTrue(account.needsWebSession("https://acme.example"))
+
+        val first = account.webSessionPage("https://acme.example", "https://acme.example/chat/1")
+        // The code goes in a header on the first load, never in the link.
+        assertEquals(
+            FirstPage("https://www.mobius.you/app/v1/web-session/consume", mapOf("Mobius-Web-Session-Code" to "c1")),
+            first,
+        )
+        assertEquals("""{"return_to":"https://acme.example/chat/1"}""", body)
+        // The link was issued but not used yet (offline, app closed): opening again asks for a new one.
+        assertTrue(account.needsWebSession("https://acme.example"))
+
+        account.webSessionDone("https://acme.example")
+        assertFalse(account.needsWebSession("https://acme.example"))
+        assertTrue(account.needsWebSession("https://other.example"))
+    }
+
+    @Test
+    fun unusedWebSessionLinkIsAskedForAgainAfterRelaunch() = runTest {
+        val tokens = MemoryTokenStore("saved-token")
+        val store = MemoryStore()
+        val account = Account(webSessionService(HttpStatusCode.OK), tokens, store, webSessionHandoff = true)
+        account.webSessionPage("https://acme.example", "https://acme.example")
+
+        val relaunched = Account(webSessionService(HttpStatusCode.OK), tokens, store, webSessionHandoff = true)
+        assertTrue(relaunched.needsWebSession("https://acme.example"))
+    }
+
+    @Test
+    fun webSessionFailureOpensThePageAndTriesAgainNextTime() = runTest {
+        val service = webSessionService(HttpStatusCode.ServiceUnavailable)
+        val account = Account(service, MemoryTokenStore("saved-token"), MemoryStore(), webSessionHandoff = true)
+        assertEquals(
+            FirstPage("https://acme.example"),
+            account.webSessionPage("https://acme.example", "https://acme.example"),
+        )
+        assertTrue(account.needsWebSession("https://acme.example"))
+        assertIs<AccountState.SignedIn>(account.state.value)
+    }
+
+    @Test
+    fun webSessionUnauthorizedSignsOut() = runTest {
+        val tokens = MemoryTokenStore("saved-token")
+        val account = Account(webSessionService(HttpStatusCode.Unauthorized), tokens, MemoryStore(), true)
+        assertNull(account.webSessionPage("https://acme.example", "https://acme.example"))
+        assertNull(tokens.token)
+        assertEquals(AccountState.SignedOut(SignOutReason.SessionExpired), account.state.value)
+        assertFalse(account.needsWebSession("https://acme.example"))
+    }
+
+    @Test
+    fun webSessionIsNeededAgainAfterSigningOutAndIn() = runTest {
+        val tokens = MemoryTokenStore("saved-token")
+        val store = MemoryStore()
+        val account = Account(webSessionService(HttpStatusCode.OK), tokens, store, webSessionHandoff = true)
+        account.webSessionPage("https://acme.example", "https://acme.example")
+        account.webSessionDone("https://acme.example")
+        account.signOut()
+
+        tokens.token = "saved-token"
+        val next = Account(webSessionService(HttpStatusCode.OK), tokens, store, webSessionHandoff = true)
+        assertTrue(next.needsWebSession("https://acme.example"))
     }
 
     // Notification URL allowlist
