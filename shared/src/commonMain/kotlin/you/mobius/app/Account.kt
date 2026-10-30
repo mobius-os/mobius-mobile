@@ -32,6 +32,18 @@ internal expect fun rememberAuthSheet(): AuthSheet
 
 internal expect fun deviceInfo(): DeviceInfo
 
+/**
+ * What the platform keeps for the signed-in user outside [KeyValueStore] and [TokenStore]: the
+ * workspace sites' cookies and storage, and the grants and copies of files and folders the user
+ * shared with them. [wipe] removes it all when the account is deleted. Called on the main thread.
+ */
+fun interface LocalAccountData {
+    suspend fun wipe()
+}
+
+@Composable
+internal expect fun rememberLocalAccountData(): LocalAccountData
+
 sealed interface AccountState {
     /** [reason] says why, when the app signed the user out by itself. */
     data class SignedOut(val reason: SignOutReason? = null) : AccountState
@@ -45,6 +57,17 @@ sealed interface SignInResult {
     data class Failed(val error: AccountError) : SignInResult
 }
 
+sealed interface DeleteAccountResult {
+    /** The account is deleted, and everything the app kept for it is gone; [Account.state] is signed out. */
+    data object Deleted : DeleteAccountResult
+
+    /** The user closed the page or backed out on it; the session is kept. */
+    data object Cancelled : DeleteAccountResult
+
+    /** The session is kept. */
+    data class Failed(val error: AccountError) : DeleteAccountResult
+}
+
 sealed interface WorkspacesResult {
     data class Loaded(val workspaces: List<Workspace>) : WorkspacesResult
     data class Failed(val error: AccountError) : WorkspacesResult
@@ -56,6 +79,9 @@ sealed interface WorkspacesResult {
 enum class SignOutReason {
     /** The server no longer accepts the token. */
     SessionExpired,
+
+    /** The user deleted the account. */
+    AccountDeleted,
 }
 
 /** Why signing in or loading the workspaces failed; the screens show it in the user's language. */
@@ -69,6 +95,9 @@ sealed interface AccountError {
     /** The sign-in sheet couldn't be opened, e.g. no browser is installed. */
     data object NoBrowser : AccountError
     data object WorkspacesFailed : AccountError
+
+    /** The delete-account page didn't confirm that the account was deleted. */
+    data object DeleteAccountFailed : AccountError
 
     /** The server's own explanation, shown as it is. */
     data class Server(val message: String) : AccountError
@@ -84,13 +113,15 @@ private const val WEB_SESSIONS_KEY = "account_web_sessions"
 /**
  * The signed-in mobius.you account: the token in [tokens], the profile and the workspace
  * addresses (for notification taps) in [store]. With [webSessionHandoff], the web view is signed in
- * with it too ([needsWebSession]).
+ * with it too ([needsWebSession]). [localData] is the rest the app keeps for the user, wiped when
+ * the account is deleted.
  */
 class Account(
     private val service: MobiusAccountService,
     private val tokens: TokenStore,
     private val store: KeyValueStore,
     private val webSessionHandoff: Boolean = WEB_SESSION_HANDOFF,
+    private val localData: LocalAccountData = LocalAccountData {},
 ) {
     private var token: String? = tokens.load()
     private val _state = MutableStateFlow(
@@ -202,6 +233,49 @@ class Account(
         } catch (e: CancellationException) {
             throw e
         } catch (_: AccountException) {
+        }
+    }
+
+    /**
+     * Opens the delete-account page in [sheet], where the user signs in again, confirms and the server
+     * deletes the account. Only when it redirects back with this attempt's `state` and
+     * `result=account_deleted` is everything the app keeps for the user wiped; otherwise the session stays.
+     */
+    suspend fun deleteAccount(sheet: AuthSheet): DeleteAccountResult {
+        val state = newAuthState()
+        val redirect = try {
+            sheet.open(service.deleteAccountUrl(state)) ?: return DeleteAccountResult.Cancelled
+        } catch (_: AuthSheetException) {
+            return DeleteAccountResult.Failed(AccountError.NoBrowser)
+        }
+        return when (val parsed = parseAuthRedirect(redirect, state)) {
+            AuthRedirect.AccountDeleted -> {
+                wipe()
+                DeleteAccountResult.Deleted
+            }
+
+            is AuthRedirect.Error -> if (parsed.error == "access_denied") {
+                DeleteAccountResult.Cancelled
+            } else {
+                DeleteAccountResult.Failed(AccountError.DeleteAccountFailed)
+            }
+
+            else -> DeleteAccountResult.Failed(AccountError.DeleteAccountFailed)
+        }
+    }
+
+    /** Removes everything the app keeps for the deleted account; the server already revoked the token. */
+    private suspend fun wipe() {
+        forget(SignOutReason.AccountDeleted)
+        store.forgetRecentFiles()
+        store.forgetSharedFolders()
+        PushBridge.deleteToken()
+        try {
+            localData.wipe()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The account is gone either way; what's left can't sign anyone in.
         }
     }
 

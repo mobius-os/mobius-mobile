@@ -17,6 +17,12 @@ object PushBridge {
      */
     var registrationHandler: (() -> Unit)? = null
 
+    /**
+     * Deletes the push token, so the workspaces that registered it can't send to this phone any more.
+     * Installed by the app layer; a later registration gets a new token.
+     */
+    var tokenDeletionHandler: (() -> Unit)? = null
+
     private val pendingRegistrations = mutableListOf<(String?) -> Unit>()
     private val _token = MutableStateFlow<String?>(null)
     private val _notificationUrl = MutableStateFlow<String?>(null)
@@ -53,6 +59,12 @@ object PushBridge {
     /** Firebase rotated the token. Only passed on once the page has registered. */
     fun updateToken(token: String) {
         if (_token.value != null) _token.value = token
+    }
+
+    /** Forgets the token and deletes it, when the account is deleted. */
+    internal fun deleteToken() {
+        _token.value = null
+        tokenDeletionHandler?.invoke()
     }
 
     fun openFromNotification(url: String) {

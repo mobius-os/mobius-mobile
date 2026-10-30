@@ -266,6 +266,18 @@ private const val MODE_KEY_PREFIX = "sharedFolderMode."
 private const val IDS_KEY = "sharedFolders.ids"
 
 /**
+ * Forgets every shared folder, when the account is deleted; [LocalAccountData] gives up the
+ * platform's grants to open them.
+ */
+internal fun KeyValueStore.forgetSharedFolders() {
+    getString(IDS_KEY)?.split(' ')?.filter { it.isNotEmpty() }?.forEach { id ->
+        remove(LOCATION_KEY_PREFIX + id)
+        remove(MODE_KEY_PREFIX + id)
+    }
+    remove(IDS_KEY)
+}
+
+/**
  * Folders the user picked for the workspace page to read, and change if the user shared it with
  * Read & edit (`MobiusNative.pickFolder` and friends, see [bridgeScript]). The page only ever sees
  * an id; where the folder is stays in the app, until the page forgets it. Files are only ever read,

@@ -16,6 +16,8 @@
     <string name="error_sign_in_denied">Sign-in was cancelled on mobius.you.</string>
     <string name="error_no_browser">Couldn't open the sign-in page. Is a web browser installed?</string>
     <string name="error_workspaces_failed">Couldn't load your workspaces. Please try again.</string>
+    <string name="signed_out_account_deleted">Your account was deleted</string>
+    <string name="error_delete_account_failed">Your account wasn't deleted. Please try again.</string>
 
     <!-- Workspaces screen -->
     <string name="workspaces_title">Your Möbius</string>
@@ -23,10 +25,23 @@
     <string name="workspaces_empty">No workspaces yet</string>
     <string name="open_website">Open mobius.you</string>
     <string name="sign_out">Sign out</string>
+    <string name="delete_account">Delete account</string>
     <!-- A workspace's status, shown as a badge when it isn't running -->
     <string name="status_starting">Starting</string>
     <string name="status_stopped">Stopped</string>
     <string name="status_failed">Failed</string>
+
+    <!-- Delete account screen, opened from the account menu before the delete-account page on mobius.you -->
+    <string name="delete_account_title">Delete your Möbius account?</string>
+    <string name="delete_account_data">Your Möbius account and its data will be permanently deleted.</string>
+    <string name="delete_account_workspaces">Workspaces you own must be deleted first. The next page shows them.</string>
+    <string name="delete_account_final">This can't be undone, and it takes effect immediately.</string>
+    <string name="delete_account_continue">Continue</string>
+    <string name="cancel">Cancel</string>
+    <!-- Shown once the account is deleted -->
+    <string name="account_deleted_title">Your account was deleted</string>
+    <string name="account_deleted_body">Your Möbius account and its data are gone, and this phone is signed out.</string>
+    <string name="done">Done</string>
 
     <!-- Add files screen, opened by a page's file input -->
     <string name="close">Close</string>

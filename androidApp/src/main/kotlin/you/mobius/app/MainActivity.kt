@@ -1,6 +1,7 @@
 package you.mobius.app
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -32,6 +33,8 @@ class MainActivity : ComponentActivity() {
 
         createNotificationChannel(this)
         PushBridge.registrationHandler = pushRegistrationHandler
+        val appContext = applicationContext
+        PushBridge.tokenDeletionHandler = { deletePushToken(appContext) }
         // On recreation (e.g. rotation) the notification or sign-in redirect was already handled.
         if (savedInstanceState == null) handleIntent(intent)
 
@@ -75,6 +78,13 @@ class MainActivity : ComponentActivity() {
             PushBridge.registrationFinished(if (task.isSuccessful) task.result else null)
         }
     }
+}
+
+/** Deletes the Firebase push token, when the account is deleted. */
+private fun deletePushToken(context: Context) {
+    // No google-services.json in this build: Firebase isn't set up, so there's no token.
+    if (FirebaseApp.getApps(context).isEmpty()) return
+    FirebaseMessaging.getInstance().deleteToken()
 }
 
 @Preview

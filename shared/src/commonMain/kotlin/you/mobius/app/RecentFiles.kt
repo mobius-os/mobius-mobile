@@ -21,6 +21,9 @@ internal fun KeyValueStore.saveRecentFiles(files: List<RecentFile>) = putString(
     },
 )
 
+/** Forgets the recent files, when the account is deleted; [LocalAccountData] removes the files themselves. */
+internal fun KeyValueStore.forgetRecentFiles() = remove(RECENT_FILES_KEY)
+
 /** [added] first, then the rest of [files], newest first and at most [MAX_RECENT_FILES]. */
 internal fun addRecentFiles(files: List<RecentFile>, added: List<RecentFile>): List<RecentFile> =
     (added + files).distinctBy { it.id }.take(MAX_RECENT_FILES)

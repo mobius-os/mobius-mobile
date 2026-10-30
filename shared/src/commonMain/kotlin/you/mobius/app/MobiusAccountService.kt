@@ -71,6 +71,13 @@ interface MobiusAccountService {
      */
     fun authorizeUrl(codeChallenge: String, state: String, forceLogin: Boolean = false): String
 
+    /**
+     * The page to open in the auth sheet to delete the account. It has the user sign in again and confirm,
+     * deletes the account, and redirects to [AUTH_REDIRECT_URI] with `result=account_deleted` and [state]
+     * (or `error=access_denied` if the user backs out).
+     */
+    fun deleteAccountUrl(state: String): String
+
     suspend fun exchange(code: String, codeVerifier: String, device: DeviceInfo): AccountSession
 
     suspend fun workspaces(token: String): List<Workspace>
@@ -117,6 +124,13 @@ class HttpMobiusAccountService(
             parameters.append("state", state)
             if (forceLogin) parameters.append("prompt", "login")
         }.buildString()
+
+    override fun deleteAccountUrl(state: String): String = URLBuilder(baseUrl).apply {
+        appendPathSegments("app", "v1", "delete-account")
+        parameters.append("client_id", MOBIUS_CLIENT_ID)
+        parameters.append("redirect_uri", AUTH_REDIRECT_URI)
+        parameters.append("state", state)
+    }.buildString()
 
     override suspend fun exchange(code: String, codeVerifier: String, device: DeviceInfo): AccountSession {
         val body = TokenRequest(code = code, codeVerifier = codeVerifier, device = device)

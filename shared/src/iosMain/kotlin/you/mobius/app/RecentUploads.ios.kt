@@ -72,6 +72,9 @@ internal object RecentUploads {
         if (missing.isNotEmpty()) update(files - missing.toSet())
     }
 
+    /** Removes all the copies, when the account is deleted. */
+    fun clear() = update(emptyList())
+
     suspend fun thumbnail(file: RecentFile): ImageBitmap? {
         if (!file.type.startsWith("image/")) return null
         val path = url(file)?.path ?: return null
