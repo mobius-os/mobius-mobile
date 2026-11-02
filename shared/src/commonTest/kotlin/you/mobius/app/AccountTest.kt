@@ -386,6 +386,259 @@ class AccountTest {
         assertTrue(next.needsWebSession("https://acme.example"))
     }
 
+    // Deleting the account
+
+    @Test
+    fun deleteAccountUrlFollowsTheServerContract() {
+        val url = Url(HttpMobiusAccountService().deleteAccountUrl("state1"))
+        assertEquals("https", url.protocol.name)
+        assertEquals("www.mobius.you", url.host)
+        assertEquals("/app/v1/delete-account", url.encodedPath)
+        assertEquals(MOBIUS_CLIENT_ID, url.parameters["client_id"])
+        assertEquals(AUTH_REDIRECT_URI, url.parameters["redirect_uri"])
+        assertEquals("state1", url.parameters["state"])
+        assertEquals(setOf("client_id", "redirect_uri", "state"), url.parameters.names())
+    }
+
+    @Test
+    fun parseAuthRedirectReturnsAccountDeletedOnlyForThisState() {
+        assertEquals(
+            AuthRedirect.AccountDeleted,
+            parseAuthRedirect("$AUTH_REDIRECT_URI?result=account_deleted&state=s1", "s1"),
+        )
+        assertEquals(
+            AuthRedirect.StateMismatch,
+            parseAuthRedirect("$AUTH_REDIRECT_URI?result=account_deleted&state=other", "s1"),
+        )
+        assertEquals(AuthRedirect.MissingCode, parseAuthRedirect("$AUTH_REDIRECT_URI?result=other&state=s1", "s1"))
+    }
+
+    /** A signed-in account with something in every place the app keeps per-account data. */
+    private inner class DeletionFixture {
+        val tokens = MemoryTokenStore("fake-token")
+        val store = MemoryStore().apply {
+            putString("account_id", "acc_fake")
+            putString("account_name", "Test User")
+            putString("account_email", "test@example.com")
+            putString("account_workspace_urls", "https://acme.example")
+            putString("account_last_workspace", "https://acme.example")
+            putString("recent_files", "content://doc/1\treport.pdf\tapplication/pdf")
+            putString("sharedFolders.ids", "f1")
+            putString("sharedFolder.f1", "content://tree/1")
+            putString("sharedFolderMode.f1", "edit")
+        }
+        var platformWipes = 0
+        var server = FakeServerConfig()
+        var clock = 1_000_000_000L
+        val account = Account(
+            FakeMobiusAccountService({ server }, latencyMillis = 0),
+            tokens,
+            store,
+            localData = LocalAccountData { platformWipes++ },
+            now = { clock },
+        )
+        val sheet = FakeAuthSheet()
+
+        /**
+         * Answers the delete page with [answer]. On approval the server deletes this account (it then
+         * rejects the token), unless [deletes] says the user signed in there as someone else, or
+         * the server can't be reached.
+         */
+        suspend fun delete(answer: FakeAuthAnswer, deletes: FakeFailure = FakeFailure.WorkspacesUnauthorized) =
+            coroutineScope {
+                val deletion = async { account.deleteAccount(sheet) }
+                yield()
+                assertTrue(sheet.deletingAccount)
+                if (answer == FakeAuthAnswer.Approve) server = server.copy(failure = deletes)
+                sheet.request!!.complete(answer)
+                deletion.await()
+            }
+
+        fun assertSessionKept() {
+            assertEquals("fake-token", tokens.token)
+            assertEquals("test@example.com", assertIs<AccountState.SignedIn>(account.state.value).profile.email)
+            assertEquals(listOf("https://acme.example"), account.workspaceUrls)
+            assertEquals("https://acme.example", account.lastWorkspace)
+            assertEquals("content://tree/1", store.getString("sharedFolder.f1"))
+            assertTrue(store.getString("recent_files")!!.isNotEmpty())
+            assertEquals(0, platformWipes)
+            assertEquals("", store.getString("account_delete_pending").orEmpty())
+        }
+
+        /** The app stopped while the delete page was open (rotation, Android ending the process). */
+        suspend fun interruptDeletion() = coroutineScope {
+            val deletion = async { account.deleteAccount(sheet) }
+            yield()
+            assertTrue(sheet.deletingAccount)
+            deletion.cancel()
+        }
+
+        /** The app as launched again, talking to a server that [rejects] or accepts the token. */
+        fun relaunch(rejects: Boolean) = Account(
+            FakeMobiusAccountService(
+                { FakeServerConfig(failure = if (rejects) FakeFailure.WorkspacesUnauthorized else FakeFailure.None) },
+                latencyMillis = 0,
+            ),
+            tokens,
+            store,
+            localData = LocalAccountData { platformWipes++ },
+            now = { clock },
+        )
+    }
+
+    @Test
+    fun deletingTheAccountWipesTheSessionAndLocalData() = runTest {
+        val fixture = DeletionFixture()
+        var pushTokenDeletions = 0
+        PushBridge.registrationFinished("push-token")
+        PushBridge.tokenDeletionHandler = { pushTokenDeletions++ }
+        try {
+            assertEquals(DeleteAccountResult.Deleted, fixture.delete(FakeAuthAnswer.Approve))
+            with(fixture) {
+                assertNull(tokens.token)
+                assertEquals(AccountState.SignedOut(SignOutReason.AccountDeleted), account.state.value)
+                assertEquals(emptyList(), account.workspaceUrls)
+                assertNull(account.lastWorkspace)
+                listOf("account_id", "account_name", "account_email", "account_workspace_urls").forEach {
+                    assertEquals("", store.getString(it).orEmpty(), it)
+                }
+                assertNull(store.getString("recent_files"))
+                assertNull(store.getString("sharedFolders.ids"))
+                assertNull(store.getString("sharedFolder.f1"))
+                assertNull(store.getString("sharedFolderMode.f1"))
+                assertEquals(1, platformWipes)
+                // Next launch starts signed out.
+                assertIs<AccountState.SignedOut>(
+                    Account(
+                        FakeMobiusAccountService({
+                            FakeServerConfig()
+                        }),
+                        tokens,
+                        store,
+                    ).state.value,
+                )
+            }
+            assertNull(PushBridge.token.value)
+            assertEquals(1, pushTokenDeletions)
+        } finally {
+            PushBridge.tokenDeletionHandler = null
+        }
+    }
+
+    @Test
+    fun deletionInterruptedBeforeTheAnswerWipesAtTheNextRejectedSession() = runTest {
+        val fixture = DeletionFixture()
+        fixture.interruptDeletion()
+        val account = fixture.relaunch(rejects = true)
+        assertIs<AccountState.SignedIn>(account.state.value)
+        assertTrue(account.deletionPending)
+
+        assertEquals(WorkspacesResult.SignedOut, account.loadWorkspaces())
+        assertEquals(AccountState.SignedOut(SignOutReason.AccountDeleted), account.state.value)
+        assertNull(fixture.tokens.token)
+        assertNull(fixture.store.getString("recent_files"))
+        assertNull(fixture.store.getString("sharedFolder.f1"))
+        assertEquals(1, fixture.platformWipes)
+    }
+
+    @Test
+    fun deletionInterruptedButSessionStillWorksIsNotTakenForDeleted() = runTest {
+        val fixture = DeletionFixture()
+        fixture.interruptDeletion()
+        // The account wasn't deleted: the server still takes the token.
+        assertIs<WorkspacesResult.Loaded>(fixture.relaunch(rejects = false).loadWorkspaces())
+
+        // So a later rejection is an ordinary expired session, and the local data stays.
+        val account = fixture.relaunch(rejects = true)
+        assertEquals(WorkspacesResult.SignedOut, account.loadWorkspaces())
+        assertEquals(AccountState.SignedOut(SignOutReason.SessionExpired), account.state.value)
+        assertEquals("content://tree/1", fixture.store.getString("sharedFolder.f1"))
+        assertEquals(0, fixture.platformWipes)
+    }
+
+    @Test
+    fun interruptedDeletionLongAgoIsAnOrdinaryExpiredSession() = runTest {
+        val fixture = DeletionFixture()
+        fixture.interruptDeletion()
+        fixture.clock += 2 * 60 * 60 * 1000L
+        val account = fixture.relaunch(rejects = true)
+        assertFalse(account.deletionPending)
+
+        assertEquals(WorkspacesResult.SignedOut, account.loadWorkspaces())
+        assertEquals(AccountState.SignedOut(SignOutReason.SessionExpired), account.state.value)
+        assertEquals("content://tree/1", fixture.store.getString("sharedFolder.f1"))
+        assertEquals(0, fixture.platformWipes)
+    }
+
+    @Test
+    fun anotherAccountDeletedOnThePageKeepsThisOne() = runTest {
+        // The user signed in on the page as someone else: the server still takes this app's token.
+        val fixture = DeletionFixture()
+        assertEquals(
+            DeleteAccountResult.Failed(AccountError.OtherAccountDeleted),
+            fixture.delete(FakeAuthAnswer.Approve, deletes = FakeFailure.None),
+        )
+        fixture.assertSessionKept()
+        assertFalse(fixture.account.deletionPending)
+    }
+
+    @Test
+    fun deletionThatCantBeConfirmedOfflineWipesAtTheNextRejectedSession() = runTest {
+        val fixture = DeletionFixture()
+        assertEquals(
+            DeleteAccountResult.Failed(AccountError.Network),
+            fixture.delete(FakeAuthAnswer.Approve, deletes = FakeFailure.WorkspacesNetwork),
+        )
+        assertIs<AccountState.SignedIn>(fixture.account.state.value)
+        assertTrue(fixture.account.deletionPending)
+
+        fixture.server = FakeServerConfig(failure = FakeFailure.WorkspacesUnauthorized)
+        assertEquals(WorkspacesResult.SignedOut, fixture.account.loadWorkspaces())
+        assertEquals(AccountState.SignedOut(SignOutReason.AccountDeleted), fixture.account.state.value)
+        assertEquals(1, fixture.platformWipes)
+    }
+
+    @Test
+    fun deletionRedirectWithAnotherStateDoesNotWipe() = runTest {
+        val fixture = DeletionFixture()
+        assertEquals(
+            DeleteAccountResult.Failed(AccountError.DeleteAccountFailed),
+            fixture.delete(FakeAuthAnswer.WrongState),
+        )
+        fixture.assertSessionKept()
+    }
+
+    @Test
+    fun closingTheDeletePageKeepsTheSession() = runTest {
+        val fixture = DeletionFixture()
+        assertEquals(DeleteAccountResult.Cancelled, fixture.delete(FakeAuthAnswer.Cancel))
+        fixture.assertSessionKept()
+    }
+
+    @Test
+    fun backingOutOnTheDeletePageKeepsTheSession() = runTest {
+        val fixture = DeletionFixture()
+        assertEquals(DeleteAccountResult.Cancelled, fixture.delete(FakeAuthAnswer.Deny))
+        fixture.assertSessionKept()
+    }
+
+    @Test
+    fun deletePageThatCantOpenOrFailsKeepsTheSession() = runTest {
+        val sheets = mapOf(
+            AuthSheet { throw AuthSheetException("No browser") } to AccountError.NoBrowser,
+            AuthSheet { url -> "$AUTH_REDIRECT_URI?error=server_error&state=${Url(url).parameters["state"]}" } to
+                AccountError.DeleteAccountFailed,
+            // The sign-in answer is not a deletion.
+            AuthSheet { url -> "$AUTH_REDIRECT_URI?code=abc&state=${Url(url).parameters["state"]}" } to
+                AccountError.DeleteAccountFailed,
+        )
+        sheets.forEach { (sheet, error) ->
+            val fixture = DeletionFixture()
+            assertEquals(DeleteAccountResult.Failed(error), fixture.account.deleteAccount(sheet))
+            fixture.assertSessionKept()
+        }
+    }
+
     // Notification URL allowlist
 
     @Test

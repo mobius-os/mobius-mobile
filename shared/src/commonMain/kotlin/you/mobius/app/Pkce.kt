@@ -19,9 +19,12 @@ class PkceRequest private constructor(val verifier: String, val state: String) {
     val challenge: String = codeChallenge(verifier)
 
     companion object {
-        fun create() = PkceRequest(randomToken(VERIFIER_BYTES), randomToken(STATE_BYTES))
+        fun create() = PkceRequest(randomToken(VERIFIER_BYTES), newAuthState())
     }
 }
+
+/** A fresh `state` for a page opened in the auth sheet, to check its redirect against. */
+internal fun newAuthState(): String = randomToken(STATE_BYTES)
 
 /** The S256 code challenge for [verifier]. */
 fun codeChallenge(verifier: String): String = Base64Url.encode(sha256(verifier.encodeToByteArray()))
@@ -41,9 +44,15 @@ internal fun constantTimeEquals(a: String, b: String): Boolean {
 const val AUTH_CALLBACK_SCHEME = "you.mobius.app"
 const val AUTH_REDIRECT_URI = "$AUTH_CALLBACK_SCHEME://auth/callback"
 
-/** What the authorize page sent back in the redirect to [AUTH_REDIRECT_URI]. */
+/** The `result` the delete-account page redirects with once the account is deleted. */
+const val ACCOUNT_DELETED_RESULT = "account_deleted"
+
+/** What the authorize or delete-account page sent back in the redirect to [AUTH_REDIRECT_URI]. */
 sealed interface AuthRedirect {
     class Code(val code: String) : AuthRedirect
+
+    /** The delete-account page deleted the account (`result=account_deleted`). */
+    data object AccountDeleted : AuthRedirect
 
     /** The server's `error`, e.g. `access_denied`. */
     class Error(val error: String) : AuthRedirect
@@ -66,6 +75,7 @@ fun parseAuthRedirect(url: String, expectedState: String): AuthRedirect {
     val state = query["state"]
     if (state == null || !constantTimeEquals(state, expectedState)) return AuthRedirect.StateMismatch
     query["error"]?.let { return AuthRedirect.Error(it) }
+    if (query["result"] == ACCOUNT_DELETED_RESULT) return AuthRedirect.AccountDeleted
     val code = query["code"]?.takeIf { it.isNotEmpty() } ?: return AuthRedirect.MissingCode
     return AuthRedirect.Code(code)
 }

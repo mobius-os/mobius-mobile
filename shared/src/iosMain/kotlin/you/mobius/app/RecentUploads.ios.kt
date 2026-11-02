@@ -37,19 +37,24 @@ internal object RecentUploads {
     var files by mutableStateOf(UserDefaultsStore.loadRecentFiles())
         private set
 
-    private val directory: NSURL? by lazy {
-        val manager = NSFileManager.defaultManager
-        manager.URLForDirectory(NSApplicationSupportDirectory, NSUserDomainMask, null, true, null)
+    // Not cached: [clear] removes the folder and [add] creates it again.
+    private val directory: NSURL?
+        get() = NSFileManager.defaultManager
+            .URLForDirectory(NSApplicationSupportDirectory, NSUserDomainMask, null, true, null)
             ?.URLByAppendingPathComponent("RecentUploads")
-            ?.also {
-                manager.createDirectoryAtURL(it, withIntermediateDirectories = true, attributes = null, error = null)
-            }
-    }
 
     private fun url(file: RecentFile): NSURL? = directory?.URLByAppendingPathComponent(file.id)
 
     /** Keeps copies of files just picked from the document picker, and puts them first. */
     fun add(picked: List<PickedFile>) {
+        directory?.let {
+            NSFileManager.defaultManager.createDirectoryAtURL(
+                it,
+                withIntermediateDirectories = true,
+                attributes = null,
+                error = null,
+            )
+        }
         val added = picked.mapNotNull { file ->
             val recent = RecentFile(file.name, file.name, file.type)
             recent.takeIf { url(it)?.let { url -> file.data.writeToURL(url, atomically = true) } == true }
@@ -70,6 +75,16 @@ internal object RecentUploads {
         val manager = NSFileManager.defaultManager
         val missing = files.filterNot { file -> url(file)?.path?.let(manager::fileExistsAtPath) == true }
         if (missing.isNotEmpty()) update(files - missing.toSet())
+    }
+
+    /**
+     * Removes every copy, when the account is deleted. It deletes the whole folder rather than the
+     * listed files, so no copy survives a list that was never loaded or already forgotten.
+     */
+    fun clear() {
+        directory?.let { NSFileManager.defaultManager.removeItemAtURL(it, null) }
+        files = emptyList()
+        UserDefaultsStore.saveRecentFiles(emptyList())
     }
 
     suspend fun thumbnail(file: RecentFile): ImageBitmap? {

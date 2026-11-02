@@ -52,10 +52,12 @@ fun App() {
         val tokenStore = rememberTokenStore()
         val platformAuthSheet = rememberAuthSheet()
         val fakeAuthSheet = remember { FakeAuthSheet() }
+        val localData = rememberLocalAccountData()
         val fake = LocalInspectionMode.current
+        val authSheet = if (fake) fakeAuthSheet else platformAuthSheet
         val account = remember(fake) {
             val service = if (fake) FakeMobiusAccountService({ FakeServerConfig() }) else HttpMobiusAccountService()
-            Account(service, tokenStore, store)
+            Account(service, tokenStore, store, localData = localData)
         }
         val accountState by account.state.collectAsState()
         val scope = rememberCoroutineScope()
@@ -65,14 +67,30 @@ fun App() {
             signingIn = true
             signInError = null
             scope.launch {
-                val result = account.signIn(if (fake) fakeAuthSheet else platformAuthSheet, deviceInfo(), forceLogin)
+                val result = account.signIn(authSheet, deviceInfo(), forceLogin)
                 signInError = (result as? SignInResult.Failed)?.error
                 signingIn = false
             }
         }
 
+        // Set while the delete-account screen is open; it stays open to say the account was deleted.
+        var deleteStep by remember { mutableStateOf<DeleteAccountStep?>(null) }
+        val deleteAccount: () -> Unit = {
+            deleteStep = DeleteAccountStep.Deleting
+            scope.launch {
+                deleteStep = when (val result = account.deleteAccount(authSheet)) {
+                    DeleteAccountResult.Deleted -> DeleteAccountStep.Deleted
+                    DeleteAccountResult.Cancelled -> DeleteAccountStep.Intro()
+                    is DeleteAccountResult.Failed -> DeleteAccountStep.Intro(result.error)
+                }
+            }
+        }
+
         // Starts on the workspace opened last, so the user doesn't have to pick it every time.
-        var openedUrl by rememberSaveable { mutableStateOf(account.lastWorkspace) }
+        // Not while a deletion may have happened: the workspace list first asks the server, which wipes if so.
+        var openedUrl by rememberSaveable {
+            mutableStateOf(account.lastWorkspace.takeUnless { account.deletionPending })
+        }
         // A page inside the opened workspace to start on instead of its own address.
         var startUrl by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -85,15 +103,27 @@ fun App() {
         }
 
         val notificationUrl by PushBridge.notificationUrl.collectAsState()
-        LaunchedEffect(notificationUrl) {
+        val deleting = deleteStep != null
+        LaunchedEffect(notificationUrl, deleting) {
             val target = notificationUrl ?: return@LaunchedEffect
+            // Not over the delete-account screen; after it, a deleted account has no workspace to open.
+            if (deleting) return@LaunchedEffect
             PushBridge.notificationHandled()
             // Only open pages of the user's own workspaces, never arbitrary sites.
             notificationWorkspace(target, account.workspaceUrls)
                 ?.let { workspace -> openWorkspace(workspace, target) }
         }
 
+        val currentDeleteStep = deleteStep
         when (val url = openedUrl) {
+            null if currentDeleteStep != null -> DeleteAccountScreen(
+                step = currentDeleteStep,
+                onContinue = deleteAccount,
+                onCancel = { deleteStep = null },
+                // Signed out by now, so this shows the start screen.
+                onDone = { deleteStep = null },
+            )
+
             null -> when (val state = accountState) {
                 // Signed in, the workspaces are the first screen; Back from there leaves the app.
                 is AccountState.SignedIn -> WorkspacesScreen(
@@ -101,6 +131,7 @@ fun App() {
                     loadWorkspaces = account::loadWorkspaces,
                     onOpen = { openWorkspace(it, null) },
                     onSignOut = { scope.launch { account.signOut() } },
+                    onDeleteAccount = { deleteStep = DeleteAccountStep.Intro() },
                 )
 
                 is AccountState.SignedOut -> StartScreen {

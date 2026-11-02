@@ -55,6 +55,7 @@ private val Shots = listOf(
             },
             onOpen = {},
             onSignOut = {},
+            onDeleteAccount = {},
         )
     },
     StoreShot("3_workspace", "Chat with your AI", "Your workspace, right on your phone") {

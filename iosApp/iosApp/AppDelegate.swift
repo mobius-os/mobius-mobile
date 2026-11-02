@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             FirebaseApp.configure()
             Messaging.messaging().delegate = self
             PushBridge.shared.registrationHandler = { [weak self] in self?.registerForPush() }
+            PushBridge.shared.tokenDeletionHandler = { Messaging.messaging().deleteToken { _ in } }
             application.registerForRemoteNotifications()
         }
         #endif

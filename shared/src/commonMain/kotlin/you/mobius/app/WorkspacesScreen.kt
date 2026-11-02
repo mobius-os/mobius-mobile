@@ -52,14 +52,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.jetbrains.compose.resources.stringResource
 import you.mobius.app.resources.Res
+import you.mobius.app.resources.delete_account
+import you.mobius.app.resources.error_delete_account_failed
 import you.mobius.app.resources.error_network
 import you.mobius.app.resources.error_no_browser
+import you.mobius.app.resources.error_other_account_deleted
 import you.mobius.app.resources.error_sign_in_denied
 import you.mobius.app.resources.error_sign_in_failed
 import you.mobius.app.resources.error_workspaces_failed
 import you.mobius.app.resources.open_website
 import you.mobius.app.resources.sign_in
 import you.mobius.app.resources.sign_out
+import you.mobius.app.resources.signed_out_account_deleted
 import you.mobius.app.resources.signed_out_session_expired
 import you.mobius.app.resources.start_description
 import you.mobius.app.resources.start_headline
@@ -75,7 +79,10 @@ import you.mobius.app.resources.workspaces_subtitle
 import you.mobius.app.resources.workspaces_title
 
 private const val MOBIUS_WEBSITE = "https://mobius.you"
-private val DimText = Color.White.copy(alpha = 0.6f)
+internal val DimText = Color.White.copy(alpha = 0.6f)
+
+/** Errors, failures, and actions that can't be undone. */
+internal val Danger = Color(0xFFFF6B6B)
 
 /** The signed-in account's workspaces, loaded again each time the screen opens. */
 @Composable
@@ -84,6 +91,7 @@ internal fun WorkspacesScreen(
     loadWorkspaces: suspend () -> WorkspacesResult,
     onOpen: (String) -> Unit,
     onSignOut: () -> Unit,
+    onDeleteAccount: () -> Unit,
 ) {
     var result by remember { mutableStateOf<WorkspacesResult?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -112,7 +120,7 @@ internal fun WorkspacesScreen(
                     modifier = Modifier.weight(1f),
                 )
 
-                AccountMenu(profile, onSignOut)
+                AccountMenu(profile, onSignOut, onDeleteAccount)
             }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(0.dp, 0.dp, 0.dp, 16.dp),
@@ -174,6 +182,7 @@ private fun WorkspacesScreenPreview() {
         },
         onOpen = {},
         onSignOut = {},
+        onDeleteAccount = {},
     )
 }
 
@@ -237,7 +246,7 @@ private fun WorkspaceRow(workspace: Workspace, onOpen: () -> Unit) {
 private fun StatusBadge(status: String) {
     val color = when (status) {
         "starting" -> Color(0xFFFFC857)
-        "failed" -> Color(0xFFFF6B6B)
+        "failed" -> Danger
         else -> DimText
     }
     Text(
@@ -261,7 +270,7 @@ private fun StatusBadge(status: String) {
 }
 
 @Composable
-private fun AccountMenu(profile: AccountProfile, onSignOut: () -> Unit) {
+private fun AccountMenu(profile: AccountProfile, onSignOut: () -> Unit, onDeleteAccount: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val initial = (profile.name.ifBlank { profile.email }).firstOrNull()?.uppercase() ?: "?"
     Box {
@@ -286,6 +295,13 @@ private fun AccountMenu(profile: AccountProfile, onSignOut: () -> Unit) {
                 onClick = {
                     expanded = false
                     onSignOut()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(Res.string.delete_account), color = Danger) },
+                onClick = {
+                    expanded = false
+                    onDeleteAccount()
                 },
             )
         }
@@ -348,7 +364,7 @@ internal fun SignInSection(
             error != null -> {
                 Text(
                     text = error.text(),
-                    color = Color(0xFFFF6B6B),
+                    color = Danger,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 12.dp),
                 )
@@ -368,30 +384,33 @@ internal fun SignInSection(
 }
 
 @Composable
-private fun AccountError.text(): String = when (this) {
+internal fun AccountError.text(): String = when (this) {
     AccountError.Network -> stringResource(Res.string.error_network)
     AccountError.SignInFailed -> stringResource(Res.string.error_sign_in_failed)
     AccountError.SignInDenied -> stringResource(Res.string.error_sign_in_denied)
     AccountError.NoBrowser -> stringResource(Res.string.error_no_browser)
     AccountError.WorkspacesFailed -> stringResource(Res.string.error_workspaces_failed)
+    AccountError.DeleteAccountFailed -> stringResource(Res.string.error_delete_account_failed)
+    AccountError.OtherAccountDeleted -> stringResource(Res.string.error_other_account_deleted)
     is AccountError.Server -> message
 }
 
 @Composable
 private fun SignOutReason.text(): String = when (this) {
     SignOutReason.SessionExpired -> stringResource(Res.string.signed_out_session_expired)
+    SignOutReason.AccountDeleted -> stringResource(Res.string.signed_out_account_deleted)
 }
 
-/** The start screen's white action button; [loading] disables it and shows a spinner in place of [text]. */
+/** The start screen's action button, in [color]; [loading] disables it and shows a spinner in place of [text]. */
 @Composable
-internal fun StartButton(text: String, loading: Boolean = false, onClick: () -> Unit) {
+internal fun StartButton(text: String, loading: Boolean = false, color: Color = Lavender, onClick: () -> Unit) {
     Button(
         onClick = onClick,
         enabled = !loading,
         modifier = Modifier.fillMaxWidth().height(CONTROL_HEIGHT),
         shape = ControlShape,
         colors = buttonColors(
-            containerColor = Lavender,
+            containerColor = color,
             contentColor = Color.Black,
             disabledContainerColor = Color.White.copy(alpha = 0.4f),
             disabledContentColor = Color.Black.copy(alpha = 0.6f),
