@@ -428,21 +428,31 @@ class AccountTest {
             putString("sharedFolderMode.f1", "edit")
         }
         var platformWipes = 0
+        var server = FakeServerConfig()
+        var clock = 1_000_000_000L
         val account = Account(
-            FakeMobiusAccountService({ FakeServerConfig() }, latencyMillis = 0),
+            FakeMobiusAccountService({ server }, latencyMillis = 0),
             tokens,
             store,
             localData = LocalAccountData { platformWipes++ },
+            now = { clock },
         )
         val sheet = FakeAuthSheet()
 
-        suspend fun delete(answer: FakeAuthAnswer): DeleteAccountResult = coroutineScope {
-            val deletion = async { account.deleteAccount(sheet) }
-            yield()
-            assertTrue(sheet.deletingAccount)
-            sheet.request!!.complete(answer)
-            deletion.await()
-        }
+        /**
+         * Answers the delete page with [answer]. On approval the server deletes this account (it then
+         * rejects the token), unless [deletes] says the user signed in there as someone else, or
+         * the server can't be reached.
+         */
+        suspend fun delete(answer: FakeAuthAnswer, deletes: FakeFailure = FakeFailure.WorkspacesUnauthorized) =
+            coroutineScope {
+                val deletion = async { account.deleteAccount(sheet) }
+                yield()
+                assertTrue(sheet.deletingAccount)
+                if (answer == FakeAuthAnswer.Approve) server = server.copy(failure = deletes)
+                sheet.request!!.complete(answer)
+                deletion.await()
+            }
 
         fun assertSessionKept() {
             assertEquals("fake-token", tokens.token)
@@ -472,6 +482,7 @@ class AccountTest {
             tokens,
             store,
             localData = LocalAccountData { platformWipes++ },
+            now = { clock },
         )
     }
 
@@ -520,6 +531,7 @@ class AccountTest {
         fixture.interruptDeletion()
         val account = fixture.relaunch(rejects = true)
         assertIs<AccountState.SignedIn>(account.state.value)
+        assertTrue(account.deletionPending)
 
         assertEquals(WorkspacesResult.SignedOut, account.loadWorkspaces())
         assertEquals(AccountState.SignedOut(SignOutReason.AccountDeleted), account.state.value)
@@ -542,6 +554,48 @@ class AccountTest {
         assertEquals(AccountState.SignedOut(SignOutReason.SessionExpired), account.state.value)
         assertEquals("content://tree/1", fixture.store.getString("sharedFolder.f1"))
         assertEquals(0, fixture.platformWipes)
+    }
+
+    @Test
+    fun interruptedDeletionLongAgoIsAnOrdinaryExpiredSession() = runTest {
+        val fixture = DeletionFixture()
+        fixture.interruptDeletion()
+        fixture.clock += 2 * 60 * 60 * 1000L
+        val account = fixture.relaunch(rejects = true)
+        assertFalse(account.deletionPending)
+
+        assertEquals(WorkspacesResult.SignedOut, account.loadWorkspaces())
+        assertEquals(AccountState.SignedOut(SignOutReason.SessionExpired), account.state.value)
+        assertEquals("content://tree/1", fixture.store.getString("sharedFolder.f1"))
+        assertEquals(0, fixture.platformWipes)
+    }
+
+    @Test
+    fun anotherAccountDeletedOnThePageKeepsThisOne() = runTest {
+        // The user signed in on the page as someone else: the server still takes this app's token.
+        val fixture = DeletionFixture()
+        assertEquals(
+            DeleteAccountResult.Failed(AccountError.OtherAccountDeleted),
+            fixture.delete(FakeAuthAnswer.Approve, deletes = FakeFailure.None),
+        )
+        fixture.assertSessionKept()
+        assertFalse(fixture.account.deletionPending)
+    }
+
+    @Test
+    fun deletionThatCantBeConfirmedOfflineWipesAtTheNextRejectedSession() = runTest {
+        val fixture = DeletionFixture()
+        assertEquals(
+            DeleteAccountResult.Failed(AccountError.Network),
+            fixture.delete(FakeAuthAnswer.Approve, deletes = FakeFailure.WorkspacesNetwork),
+        )
+        assertIs<AccountState.SignedIn>(fixture.account.state.value)
+        assertTrue(fixture.account.deletionPending)
+
+        fixture.server = FakeServerConfig(failure = FakeFailure.WorkspacesUnauthorized)
+        assertEquals(WorkspacesResult.SignedOut, fixture.account.loadWorkspaces())
+        assertEquals(AccountState.SignedOut(SignOutReason.AccountDeleted), fixture.account.state.value)
+        assertEquals(1, fixture.platformWipes)
     }
 
     @Test

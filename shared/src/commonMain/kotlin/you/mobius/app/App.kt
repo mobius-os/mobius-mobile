@@ -87,7 +87,10 @@ fun App() {
         }
 
         // Starts on the workspace opened last, so the user doesn't have to pick it every time.
-        var openedUrl by rememberSaveable { mutableStateOf(account.lastWorkspace) }
+        // Not while a deletion may have happened: the workspace list first asks the server, which wipes if so.
+        var openedUrl by rememberSaveable {
+            mutableStateOf(account.lastWorkspace.takeUnless { account.deletionPending })
+        }
         // A page inside the opened workspace to start on instead of its own address.
         var startUrl by rememberSaveable { mutableStateOf<String?>(null) }
 

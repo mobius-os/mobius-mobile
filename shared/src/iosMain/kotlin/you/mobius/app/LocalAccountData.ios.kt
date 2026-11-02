@@ -12,7 +12,7 @@ internal actual fun rememberLocalAccountData(): LocalAccountData = IosLocalAccou
 
 private object IosLocalAccountData : LocalAccountData {
     override suspend fun wipe() {
-        // The copies of the recent uploads. Shared folders are bookmarks in the store, already gone.
+        // The copies of the recent uploads. Shared folders are only bookmarks in the store, which Account forgets.
         RecentUploads.clear()
 
         // The workspace sites' sign-ins, storage and cached pages.

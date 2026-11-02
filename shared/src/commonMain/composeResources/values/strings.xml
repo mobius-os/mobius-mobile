@@ -18,6 +18,7 @@
     <string name="error_workspaces_failed">Couldn't load your workspaces. Please try again.</string>
     <string name="signed_out_account_deleted">Your account was deleted</string>
     <string name="error_delete_account_failed">Your account wasn't deleted. Please try again.</string>
+    <string name="error_other_account_deleted">The account deleted on that page was a different one. The account signed in here wasn't deleted.</string>
 
     <!-- Workspaces screen -->
     <string name="workspaces_title">Your Möbius</string>

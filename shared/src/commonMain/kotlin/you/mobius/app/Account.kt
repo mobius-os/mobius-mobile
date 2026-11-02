@@ -2,6 +2,8 @@ package you.mobius.app
 
 import androidx.compose.runtime.Composable
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -99,6 +101,9 @@ sealed interface AccountError {
     /** The delete-account page didn't confirm that the account was deleted. */
     data object DeleteAccountFailed : AccountError
 
+    /** The page deleted an account, but not this one: the user signed in there as someone else. */
+    data object OtherAccountDeleted : AccountError
+
     /** The server's own explanation, shown as it is. */
     data class Server(val message: String) : AccountError
 }
@@ -111,11 +116,13 @@ private const val LAST_WORKSPACE_KEY = "account_last_workspace"
 private const val WEB_SESSIONS_KEY = "account_web_sessions"
 
 /**
- * Set while the delete-account page may be deleting the account. If the app is stopped before the
- * page's answer arrives (rotation, Android ending the process), the server's next 401 then means
- * the account was deleted, and everything is wiped, not just the session.
+ * When the delete-account page was opened (epoch milliseconds), while it may be deleting the account.
+ * If the app is stopped before the page's answer arrives (rotation, Android ending the process), a
+ * 401 within [DELETE_PENDING_WINDOW] then means the account was deleted, and everything is wiped,
+ * not just the session. Later, a 401 is an ordinary expired session again.
  */
 private const val DELETE_PENDING_KEY = "account_delete_pending"
+private val DELETE_PENDING_WINDOW = 1.hours
 
 /**
  * The signed-in mobius.you account: the token in [tokens], the profile and the workspace
@@ -129,6 +136,7 @@ class Account(
     private val store: KeyValueStore,
     private val webSessionHandoff: Boolean = WEB_SESSION_HANDOFF,
     private val localData: LocalAccountData = LocalAccountData {},
+    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     private var token: String? = tokens.load()
     private val _state = MutableStateFlow(
@@ -143,6 +151,14 @@ class Account(
         } else {
             storedLines(WORKSPACE_URLS_KEY)
         }
+
+    /**
+     * Whether the delete-account page was opened lately and its answer never arrived: the account may
+     * be deleted, which the server's answer to the next request tells.
+     */
+    val deletionPending: Boolean
+        get() = store.getString(DELETE_PENDING_KEY)?.toLongOrNull()
+            ?.let { now() - it in 0..DELETE_PENDING_WINDOW.inWholeMilliseconds } == true
 
     /** The workspace the user opened last, to open again on launch; only one of the account's own. */
     var lastWorkspace: String?
@@ -247,28 +263,31 @@ class Account(
     /**
      * Opens the delete-account page in [sheet], where the user signs in again, confirms and the server
      * deletes the account. Only when it redirects back with this attempt's `state` and
-     * `result=account_deleted` is everything the app keeps for the user wiped; otherwise the session stays.
-     * If the app is stopped before that answer, the wipe happens at the server's next 401 instead.
+     * `result=account_deleted`, and the server then rejects this app's token too, is everything the
+     * app keeps for the user wiped; otherwise the session stays. If the app is stopped before that,
+     * the wipe happens at the server's next 401 instead ([deletionPending]).
      */
     suspend fun deleteAccount(sheet: AuthSheet): DeleteAccountResult {
+        val current = token ?: return DeleteAccountResult.Failed(AccountError.DeleteAccountFailed)
         val state = newAuthState()
-        store.putString(DELETE_PENDING_KEY, "1")
-        val result = openDeletePage(sheet, state)
-        if (result != DeleteAccountResult.Deleted) store.putString(DELETE_PENDING_KEY, "")
-        return result
+        store.putString(DELETE_PENDING_KEY, now().toString())
+        val answer = openDeletePage(sheet, state)
+        if (answer != null) {
+            store.putString(DELETE_PENDING_KEY, "")
+            return answer
+        }
+        return confirmDeleted(current)
     }
 
-    private suspend fun openDeletePage(sheet: AuthSheet, state: String): DeleteAccountResult {
+    /** What the page answered, or null if it says an account was deleted. */
+    private suspend fun openDeletePage(sheet: AuthSheet, state: String): DeleteAccountResult? {
         val redirect = try {
             sheet.open(service.deleteAccountUrl(state)) ?: return DeleteAccountResult.Cancelled
         } catch (_: AuthSheetException) {
             return DeleteAccountResult.Failed(AccountError.NoBrowser)
         }
         return when (val parsed = parseAuthRedirect(redirect, state)) {
-            AuthRedirect.AccountDeleted -> {
-                wipe()
-                DeleteAccountResult.Deleted
-            }
+            AuthRedirect.AccountDeleted -> null
 
             is AuthRedirect.Error -> if (parsed.error == "access_denied") {
                 DeleteAccountResult.Cancelled
@@ -278,6 +297,22 @@ class Account(
 
             else -> DeleteAccountResult.Failed(AccountError.DeleteAccountFailed)
         }
+    }
+
+    /**
+     * The page deleted whichever account the user signed in to there; it's this one only if the server
+     * now rejects [current] (deleting revokes its tokens).
+     */
+    private suspend fun confirmDeleted(current: String): DeleteAccountResult = try {
+        service.workspaces(current)
+        sessionAccepted()
+        DeleteAccountResult.Failed(AccountError.OtherAccountDeleted)
+    } catch (_: AccountException.Unauthorized) {
+        wipe()
+        DeleteAccountResult.Deleted
+    } catch (e: AccountException) {
+        // Can't tell now (offline); [deletionPending] stays, so the next 401 wipes.
+        DeleteAccountResult.Failed(e.toError(AccountError.DeleteAccountFailed))
     }
 
     /** Removes everything the app keeps for the deleted account; the server already revoked the token. */
@@ -300,9 +335,9 @@ class Account(
         store.putString(DELETE_PENDING_KEY, "")
     }
 
-    /** The server rejected the token: deleted on the delete-account page, if one was open; else expired. */
+    /** The server rejected the token: deleted on the delete-account page, if one was open lately; else expired. */
     private suspend fun sessionRejected() {
-        if (store.getString(DELETE_PENDING_KEY).isNullOrEmpty()) forget(SignOutReason.SessionExpired) else wipe()
+        if (deletionPending) wipe() else forget(SignOutReason.SessionExpired)
     }
 
     private fun forget(reason: SignOutReason?) {

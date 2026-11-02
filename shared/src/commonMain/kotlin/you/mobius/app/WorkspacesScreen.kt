@@ -56,6 +56,7 @@ import you.mobius.app.resources.delete_account
 import you.mobius.app.resources.error_delete_account_failed
 import you.mobius.app.resources.error_network
 import you.mobius.app.resources.error_no_browser
+import you.mobius.app.resources.error_other_account_deleted
 import you.mobius.app.resources.error_sign_in_denied
 import you.mobius.app.resources.error_sign_in_failed
 import you.mobius.app.resources.error_workspaces_failed
@@ -390,6 +391,7 @@ internal fun AccountError.text(): String = when (this) {
     AccountError.NoBrowser -> stringResource(Res.string.error_no_browser)
     AccountError.WorkspacesFailed -> stringResource(Res.string.error_workspaces_failed)
     AccountError.DeleteAccountFailed -> stringResource(Res.string.error_delete_account_failed)
+    AccountError.OtherAccountDeleted -> stringResource(Res.string.error_other_account_deleted)
     is AccountError.Server -> message
 }
 
