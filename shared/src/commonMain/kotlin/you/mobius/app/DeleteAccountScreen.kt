@@ -8,13 +8,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults.buttonColors
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -91,32 +87,12 @@ internal fun DeleteAccountScreen(
                     Text(error.text(), color = Danger, modifier = Modifier.padding(bottom = 12.dp))
                 }
                 val deleting = step == DeleteAccountStep.Deleting
-                Button(
+                StartButton(
+                    stringResource(Res.string.delete_account_continue),
+                    loading = deleting,
+                    color = Danger,
                     onClick = onContinue,
-                    enabled = !deleting,
-                    modifier = Modifier.fillMaxWidth().height(CONTROL_HEIGHT),
-                    shape = ControlShape,
-                    colors = buttonColors(
-                        containerColor = Danger,
-                        contentColor = Color.Black,
-                        disabledContainerColor = Danger.copy(alpha = 0.4f),
-                        disabledContentColor = Color.Black.copy(alpha = 0.6f),
-                    ),
-                ) {
-                    if (deleting) {
-                        CircularProgressIndicator(
-                            color = Color.Black,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    } else {
-                        Text(
-                            stringResource(Res.string.delete_account_continue),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
-                        )
-                    }
-                }
+                )
                 TextButton(
                     onClick = onCancel,
                     enabled = !deleting,

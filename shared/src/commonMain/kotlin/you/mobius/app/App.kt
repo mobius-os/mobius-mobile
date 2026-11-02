@@ -100,8 +100,11 @@ fun App() {
         }
 
         val notificationUrl by PushBridge.notificationUrl.collectAsState()
-        LaunchedEffect(notificationUrl) {
+        val deleting = deleteStep != null
+        LaunchedEffect(notificationUrl, deleting) {
             val target = notificationUrl ?: return@LaunchedEffect
+            // Not over the delete-account screen; after it, a deleted account has no workspace to open.
+            if (deleting) return@LaunchedEffect
             PushBridge.notificationHandled()
             // Only open pages of the user's own workspaces, never arbitrary sites.
             notificationWorkspace(target, account.workspaceUrls)

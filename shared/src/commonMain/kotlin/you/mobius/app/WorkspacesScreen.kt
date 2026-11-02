@@ -91,7 +91,6 @@ internal fun WorkspacesScreen(
     onOpen: (String) -> Unit,
     onSignOut: () -> Unit,
     onDeleteAccount: () -> Unit,
-    menuExpanded: Boolean = false,
 ) {
     var result by remember { mutableStateOf<WorkspacesResult?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -120,7 +119,7 @@ internal fun WorkspacesScreen(
                     modifier = Modifier.weight(1f),
                 )
 
-                AccountMenu(profile, onSignOut, onDeleteAccount, menuExpanded)
+                AccountMenu(profile, onSignOut, onDeleteAccount)
             }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(0.dp, 0.dp, 0.dp, 16.dp),
@@ -270,13 +269,8 @@ private fun StatusBadge(status: String) {
 }
 
 @Composable
-private fun AccountMenu(
-    profile: AccountProfile,
-    onSignOut: () -> Unit,
-    onDeleteAccount: () -> Unit,
-    initiallyExpanded: Boolean,
-) {
-    var expanded by remember { mutableStateOf(initiallyExpanded) }
+private fun AccountMenu(profile: AccountProfile, onSignOut: () -> Unit, onDeleteAccount: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
     val initial = (profile.name.ifBlank { profile.email }).firstOrNull()?.uppercase() ?: "?"
     Box {
         Box(
@@ -405,16 +399,16 @@ private fun SignOutReason.text(): String = when (this) {
     SignOutReason.AccountDeleted -> stringResource(Res.string.signed_out_account_deleted)
 }
 
-/** The start screen's white action button; [loading] disables it and shows a spinner in place of [text]. */
+/** The start screen's action button, in [color]; [loading] disables it and shows a spinner in place of [text]. */
 @Composable
-internal fun StartButton(text: String, loading: Boolean = false, onClick: () -> Unit) {
+internal fun StartButton(text: String, loading: Boolean = false, color: Color = Lavender, onClick: () -> Unit) {
     Button(
         onClick = onClick,
         enabled = !loading,
         modifier = Modifier.fillMaxWidth().height(CONTROL_HEIGHT),
         shape = ControlShape,
         colors = buttonColors(
-            containerColor = Lavender,
+            containerColor = color,
             contentColor = Color.Black,
             disabledContainerColor = Color.White.copy(alpha = 0.4f),
             disabledContentColor = Color.Black.copy(alpha = 0.6f),

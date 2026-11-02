@@ -428,15 +428,11 @@ class AccountTest {
             putString("sharedFolderMode.f1", "edit")
         }
         var platformWipes = 0
-        var recentFilesSeenByPlatformWipe: String? = null
         val account = Account(
             FakeMobiusAccountService({ FakeServerConfig() }, latencyMillis = 0),
             tokens,
             store,
-            localData = LocalAccountData {
-                platformWipes++
-                recentFilesSeenByPlatformWipe = store.getString("recent_files")
-            },
+            localData = LocalAccountData { platformWipes++ },
         )
         val sheet = FakeAuthSheet()
 
@@ -456,7 +452,27 @@ class AccountTest {
             assertEquals("content://tree/1", store.getString("sharedFolder.f1"))
             assertTrue(store.getString("recent_files")!!.isNotEmpty())
             assertEquals(0, platformWipes)
+            assertEquals("", store.getString("account_delete_pending").orEmpty())
         }
+
+        /** The app stopped while the delete page was open (rotation, Android ending the process). */
+        suspend fun interruptDeletion() = coroutineScope {
+            val deletion = async { account.deleteAccount(sheet) }
+            yield()
+            assertTrue(sheet.deletingAccount)
+            deletion.cancel()
+        }
+
+        /** The app as launched again, talking to a server that [rejects] or accepts the token. */
+        fun relaunch(rejects: Boolean) = Account(
+            FakeMobiusAccountService(
+                { FakeServerConfig(failure = if (rejects) FakeFailure.WorkspacesUnauthorized else FakeFailure.None) },
+                latencyMillis = 0,
+            ),
+            tokens,
+            store,
+            localData = LocalAccountData { platformWipes++ },
+        )
     }
 
     @Test
@@ -499,13 +515,33 @@ class AccountTest {
     }
 
     @Test
-    fun platformWipeRunsWhileTheSavedUploadListStillExists() = runTest {
-        // iOS loads its upload list from the store on first use; on a cold launch that list must
-        // still be there when the platform removes the copies it names.
+    fun deletionInterruptedBeforeTheAnswerWipesAtTheNextRejectedSession() = runTest {
         val fixture = DeletionFixture()
-        assertEquals(DeleteAccountResult.Deleted, fixture.delete(FakeAuthAnswer.Approve))
-        assertEquals("content://doc/1\treport.pdf\tapplication/pdf", fixture.recentFilesSeenByPlatformWipe)
+        fixture.interruptDeletion()
+        val account = fixture.relaunch(rejects = true)
+        assertIs<AccountState.SignedIn>(account.state.value)
+
+        assertEquals(WorkspacesResult.SignedOut, account.loadWorkspaces())
+        assertEquals(AccountState.SignedOut(SignOutReason.AccountDeleted), account.state.value)
+        assertNull(fixture.tokens.token)
         assertNull(fixture.store.getString("recent_files"))
+        assertNull(fixture.store.getString("sharedFolder.f1"))
+        assertEquals(1, fixture.platformWipes)
+    }
+
+    @Test
+    fun deletionInterruptedButSessionStillWorksIsNotTakenForDeleted() = runTest {
+        val fixture = DeletionFixture()
+        fixture.interruptDeletion()
+        // The account wasn't deleted: the server still takes the token.
+        assertIs<WorkspacesResult.Loaded>(fixture.relaunch(rejects = false).loadWorkspaces())
+
+        // So a later rejection is an ordinary expired session, and the local data stays.
+        val account = fixture.relaunch(rejects = true)
+        assertEquals(WorkspacesResult.SignedOut, account.loadWorkspaces())
+        assertEquals(AccountState.SignedOut(SignOutReason.SessionExpired), account.state.value)
+        assertEquals("content://tree/1", fixture.store.getString("sharedFolder.f1"))
+        assertEquals(0, fixture.platformWipes)
     }
 
     @Test

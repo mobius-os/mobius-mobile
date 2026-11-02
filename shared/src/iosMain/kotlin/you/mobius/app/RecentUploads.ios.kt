@@ -37,26 +37,24 @@ internal object RecentUploads {
     var files by mutableStateOf(UserDefaultsStore.loadRecentFiles())
         private set
 
-    // Not cached: [clear] removes the folder, and a later upload must find it again.
+    // Not cached: [clear] removes the folder and [add] creates it again.
     private val directory: NSURL?
-        get() {
-            val manager = NSFileManager.defaultManager
-            return manager.URLForDirectory(NSApplicationSupportDirectory, NSUserDomainMask, null, true, null)
-                ?.URLByAppendingPathComponent("RecentUploads")
-                ?.also {
-                    manager.createDirectoryAtURL(
-                        it,
-                        withIntermediateDirectories = true,
-                        attributes = null,
-                        error = null,
-                    )
-                }
-        }
+        get() = NSFileManager.defaultManager
+            .URLForDirectory(NSApplicationSupportDirectory, NSUserDomainMask, null, true, null)
+            ?.URLByAppendingPathComponent("RecentUploads")
 
     private fun url(file: RecentFile): NSURL? = directory?.URLByAppendingPathComponent(file.id)
 
     /** Keeps copies of files just picked from the document picker, and puts them first. */
     fun add(picked: List<PickedFile>) {
+        directory?.let {
+            NSFileManager.defaultManager.createDirectoryAtURL(
+                it,
+                withIntermediateDirectories = true,
+                attributes = null,
+                error = null,
+            )
+        }
         val added = picked.mapNotNull { file ->
             val recent = RecentFile(file.name, file.name, file.type)
             recent.takeIf { url(it)?.let { url -> file.data.writeToURL(url, atomically = true) } == true }

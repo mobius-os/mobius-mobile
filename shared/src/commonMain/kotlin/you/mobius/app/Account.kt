@@ -111,6 +111,13 @@ private const val LAST_WORKSPACE_KEY = "account_last_workspace"
 private const val WEB_SESSIONS_KEY = "account_web_sessions"
 
 /**
+ * Set while the delete-account page may be deleting the account. If the app is stopped before the
+ * page's answer arrives (rotation, Android ending the process), the server's next 401 then means
+ * the account was deleted, and everything is wiped, not just the session.
+ */
+private const val DELETE_PENDING_KEY = "account_delete_pending"
+
+/**
  * The signed-in mobius.you account: the token in [tokens], the profile and the workspace
  * addresses (for notification taps) in [store]. With [webSessionHandoff], the web view is signed in
  * with it too ([needsWebSession]). [localData] is the rest the app keeps for the user, wiped when
@@ -161,10 +168,10 @@ class Account(
     suspend fun webSessionPage(workspace: String, page: String): FirstPage? {
         val current = token ?: return null
         return try {
-            service.webSession(current, page)
+            service.webSession(current, page).also { sessionAccepted() }
         } catch (_: AccountException.Unauthorized) {
             // Only if it's still the same session; the user may have signed out and in meanwhile.
-            if (token == current) forget(SignOutReason.SessionExpired)
+            if (token == current) sessionRejected()
             null
         } catch (_: AccountException) {
             FirstPage(page)
@@ -214,10 +221,11 @@ class Account(
         return try {
             val workspaces = service.workspaces(current)
             store.putString(WORKSPACE_URLS_KEY, workspaces.joinToString("\n") { it.url })
+            sessionAccepted()
             WorkspacesResult.Loaded(workspaces)
         } catch (_: AccountException.Unauthorized) {
             // Only if it's still the same session; the user may have signed out and in meanwhile.
-            if (token == current) forget(SignOutReason.SessionExpired)
+            if (token == current) sessionRejected()
             WorkspacesResult.SignedOut
         } catch (e: AccountException) {
             WorkspacesResult.Failed(e.toError(AccountError.WorkspacesFailed))
@@ -240,9 +248,17 @@ class Account(
      * Opens the delete-account page in [sheet], where the user signs in again, confirms and the server
      * deletes the account. Only when it redirects back with this attempt's `state` and
      * `result=account_deleted` is everything the app keeps for the user wiped; otherwise the session stays.
+     * If the app is stopped before that answer, the wipe happens at the server's next 401 instead.
      */
     suspend fun deleteAccount(sheet: AuthSheet): DeleteAccountResult {
         val state = newAuthState()
+        store.putString(DELETE_PENDING_KEY, "1")
+        val result = openDeletePage(sheet, state)
+        if (result != DeleteAccountResult.Deleted) store.putString(DELETE_PENDING_KEY, "")
+        return result
+    }
+
+    private suspend fun openDeletePage(sheet: AuthSheet, state: String): DeleteAccountResult {
         val redirect = try {
             sheet.open(service.deleteAccountUrl(state)) ?: return DeleteAccountResult.Cancelled
         } catch (_: AuthSheetException) {
@@ -266,7 +282,6 @@ class Account(
 
     /** Removes everything the app keeps for the deleted account; the server already revoked the token. */
     private suspend fun wipe() {
-        // The platform's copies and grants first, while the saved lists that name them still exist.
         try {
             localData.wipe()
         } catch (e: CancellationException) {
@@ -280,6 +295,16 @@ class Account(
         PushBridge.deleteToken()
     }
 
+    /** The server took the token, so the account wasn't deleted (that revokes it). */
+    private fun sessionAccepted() {
+        store.putString(DELETE_PENDING_KEY, "")
+    }
+
+    /** The server rejected the token: deleted on the delete-account page, if one was open; else expired. */
+    private suspend fun sessionRejected() {
+        if (store.getString(DELETE_PENDING_KEY).isNullOrEmpty()) forget(SignOutReason.SessionExpired) else wipe()
+    }
+
     private fun forget(reason: SignOutReason?) {
         tokens.clear()
         token = null
@@ -290,6 +315,7 @@ class Account(
             WORKSPACE_URLS_KEY,
             LAST_WORKSPACE_KEY,
             WEB_SESSIONS_KEY,
+            DELETE_PENDING_KEY,
         ).forEach { store.putString(it, "") }
         _state.value = AccountState.SignedOut(reason)
     }

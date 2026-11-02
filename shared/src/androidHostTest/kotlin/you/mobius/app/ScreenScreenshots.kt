@@ -18,20 +18,6 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
 class ScreenScreenshots {
     @Test
-    fun accountMenu() = capture("account_menu") {
-        WorkspacesScreen(
-            profile = AccountProfile(email = "alex@example.com", name = "Alex Morgan"),
-            loadWorkspaces = {
-                WorkspacesResult.Loaded(listOf(Workspace("mob_1", "Personal", "https://alex.mobius.you")))
-            },
-            onOpen = {},
-            onSignOut = {},
-            onDeleteAccount = {},
-            menuExpanded = true,
-        )
-    }
-
-    @Test
     fun deleteAccount() = capture("delete_account") { DeleteAccount(DeleteAccountStep.Intro()) }
 
     @Test
