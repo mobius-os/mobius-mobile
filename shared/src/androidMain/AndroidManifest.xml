@@ -7,6 +7,18 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 
+    <!-- The microphone for the workspace page, and its speech recognition; see Microphone.android.kt.
+         WebView also needs MODIFY_AUDIO_SETTINGS to record for a page. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <!-- Lets SpeechRecognizer find the device's speech recognizer from Android 11 on. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
+
     <application>
         <service
             android:name="you.mobius.app.LocationService"
