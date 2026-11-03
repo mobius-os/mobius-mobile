@@ -27,10 +27,9 @@ const val MOBIUS_CLIENT_ID = "mobius-mobile"
 
 /**
  * Whether opening a workspace first signs the web view in to mobius.you with a one-time link
- * ([MobiusAccountService.webSession]), so the workspace doesn't ask to sign in again. Off until the
- * server has the endpoint.
+ * ([MobiusAccountService.webSession]), so the workspace doesn't ask to sign in again.
  */
-const val WEB_SESSION_HANDOFF = false
+const val WEB_SESSION_HANDOFF = true
 
 /**
  * A page for the web view to open, with [headers] sent when it is first loaded, not again when the

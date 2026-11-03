@@ -313,7 +313,13 @@ class AccountTest {
 
     @Test
     fun webSessionIsOffWithoutTheFlag() {
-        val account = Account(webSessionService(HttpStatusCode.OK), MemoryTokenStore("saved-token"), MemoryStore())
+        val account =
+            Account(
+                webSessionService(HttpStatusCode.OK),
+                MemoryTokenStore("saved-token"),
+                MemoryStore(),
+                webSessionHandoff = false,
+            )
         assertFalse(account.needsWebSession("https://acme.example"))
     }
 
