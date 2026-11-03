@@ -1,10 +1,16 @@
 package you.mobius.app
 
 import android.annotation.SuppressLint
+import android.net.Uri
+import android.speech.SpeechRecognizer
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.webkit.CookieManager
+import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebChromeClient.FileChooserParams
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -18,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -31,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -91,6 +99,8 @@ actual fun PlatformWebView(
     }
     val currentRequestLocationStart by rememberUpdatedState(requestLocationStart)
     val fileChooser = rememberFileChooser()
+    val requestMicrophone = rememberMicrophonePermission()
+    val dictation = remember(context, requestMicrophone) { Dictation(context, requestMicrophone) }
     val folderAccess = rememberFolderAccess()
     val store = rememberKeyValueStore()
     val sharedFolders = remember(folderAccess, store) { SharedFolders(folderAccess, store, Dispatchers.IO) }
@@ -110,6 +120,18 @@ actual fun PlatformWebView(
             } finally {
                 updates.stop()
             }
+        }
+    }
+
+    // Stop listening once the app is off screen, as a browser stops for a page in the background.
+    DisposableEffect(lifecycle, dictation) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) dictation.abortAll()
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            dictation.abortAll()
         }
     }
 
@@ -164,7 +186,7 @@ actual fun PlatformWebView(
                             },
                             onPageFinished = { if (originOf(it) == origin) currentOnWorkspaceLoaded() },
                         )
-                        webChromeClient = FileChooserClient(fileChooser::show)
+                        webChromeClient = WorkspaceChromeClient(origin, fileChooser::show, requestMicrophone)
                         if (origin != null) {
                             installNativeBridge(
                                 origin,
@@ -173,6 +195,7 @@ actual fun PlatformWebView(
                                 sharedFolders = sharedFolders,
                                 scope = scope,
                             )
+                            installDictation(origin, dictation)
                         }
                         loadUrl(startPage.url, startPage.headers)
                         webView = this
@@ -277,6 +300,43 @@ private fun WebView.installNativeBridge(
     WebViewCompat.addDocumentStartJavaScript(this, bridgeScript(origin, AndroidPost), allowedOrigins)
 }
 
+/**
+ * Gives the page of [origin] speech recognition ([dictationScript]), with its own message channel
+ * so its events don't go through the bridge's request-and-reply messages.
+ */
+private fun WebView.installDictation(origin: String, dictation: Dictation) {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
+        !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+    ) {
+        return
+    }
+    val allowedOrigins = setOf(origin)
+    WebViewCompat.addWebMessageListener(this, DICTATION_CHANNEL, allowedOrigins) { _, message, _, isMainFrame, reply ->
+        val request = message.data?.let { runCatching { JSONObject(it) }.getOrNull() }
+        if (!isMainFrame || request == null) return@addWebMessageListener
+        val id = request.optInt("id")
+        when (request.optString("type")) {
+            START_DICTATION -> dictation.start(
+                id,
+                DictationOptions(
+                    language = request.optStringOrNull("lang")?.takeIf { it.isNotBlank() },
+                    interimResults = request.optBoolean("interim"),
+                    maxAlternatives = request.optInt("alternatives", 1).coerceIn(1, MAX_ALTERNATIVES),
+                ),
+                send = reply::postMessage,
+            )
+
+            STOP_DICTATION -> dictation.stop(id)
+
+            ABORT_DICTATION -> dictation.abort(id)
+        }
+    }
+    val available = SpeechRecognizer.isRecognitionAvailable(context)
+    WebViewCompat.addDocumentStartJavaScript(this, dictationScript(origin, available), allowedOrigins)
+}
+
+private const val MAX_ALTERNATIVES = 10
+
 private fun JSONObject.optNumber(name: String): Double? = if (isNull(name)) null else optDouble(name)
 
 private fun JSONObject.optStringOrNull(name: String): String? = if (isNull(name)) null else optString(name)
@@ -286,6 +346,37 @@ private fun WebView.canGoBackWithinSite(): Boolean {
     if (history.currentIndex <= 0) return false
     val previous = history.getItemAtIndex(history.currentIndex - 1)?.url ?: return false
     return isSameSite(previous, url ?: return false)
+}
+
+/**
+ * Opens the file chooser for `<input type="file">`, which Android's WebView does nothing for until
+ * a WebChromeClient handles it, and lets the workspace page use the microphone, which WebView
+ * otherwise refuses without asking. Anything else a page asks for, such as the camera through
+ * getUserMedia, stays refused.
+ */
+private class WorkspaceChromeClient(
+    private val origin: String?,
+    private val showFileChooser: ShowFileChooser,
+    private val requestMicrophone: RequestMicrophone,
+) : WebChromeClient() {
+    override fun onShowFileChooser(
+        webView: WebView,
+        filePathCallback: ValueCallback<Array<Uri>>,
+        fileChooserParams: FileChooserParams,
+    ): Boolean {
+        showFileChooser(filePathCallback, fileChooserParams)
+        return true
+    }
+
+    override fun onPermissionRequest(request: PermissionRequest) {
+        val microphoneOnly = request.resources.isNotEmpty() &&
+            request.resources.all { it == PermissionRequest.RESOURCE_AUDIO_CAPTURE }
+        if (origin == null || originOf(request.origin.toString()) != origin || !microphoneOnly) {
+            request.deny()
+            return
+        }
+        requestMicrophone { granted -> if (granted) request.grant(request.resources) else request.deny() }
+    }
 }
 
 /**

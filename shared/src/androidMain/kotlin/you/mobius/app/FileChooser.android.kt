@@ -9,9 +9,7 @@ import android.net.Uri
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import android.webkit.ValueCallback
-import android.webkit.WebChromeClient
 import android.webkit.WebChromeClient.FileChooserParams
-import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
@@ -39,18 +37,6 @@ import androidx.core.net.toUri
 import java.io.File
 
 internal typealias ShowFileChooser = (ValueCallback<Array<Uri>>, FileChooserParams) -> Unit
-
-/** Android's WebView does nothing for `<input type="file">` until a WebChromeClient handles it. */
-internal class FileChooserClient(private val show: ShowFileChooser) : WebChromeClient() {
-    override fun onShowFileChooser(
-        webView: WebView,
-        filePathCallback: ValueCallback<Array<Uri>>,
-        fileChooserParams: FileChooserParams,
-    ): Boolean {
-        show(filePathCallback, fileChooserParams)
-        return true
-    }
-}
 
 /**
  * Opens the source a page's file input asks for: the page lists Camera, Photos and Files itself,
