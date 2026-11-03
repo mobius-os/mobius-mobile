@@ -1,0 +1,1 @@
+Dictation now works in the workspace on Android: the app asks for the microphone when a page wants to listen, and stops listening when you leave the app.
