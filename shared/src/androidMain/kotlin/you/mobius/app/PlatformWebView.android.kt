@@ -1,6 +1,7 @@
 package you.mobius.app
 
 import android.annotation.SuppressLint
+import android.graphics.Bitmap
 import android.net.Uri
 import android.speech.SpeechRecognizer
 import android.view.ViewGroup
@@ -123,15 +124,19 @@ actual fun PlatformWebView(
         }
     }
 
-    // Stop listening once the app is off screen, as a browser stops for a page in the background.
+    // Speech recognition only while the app is on screen, as a browser stops it for a page in the background.
     DisposableEffect(lifecycle, dictation) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) dictation.abortAll()
+            when (event) {
+                Lifecycle.Event.ON_START -> dictation.resume()
+                Lifecycle.Event.ON_STOP -> dictation.suspend()
+                else -> Unit
+            }
         }
         lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
-            dictation.abortAll()
+            dictation.retire()
         }
     }
 
@@ -184,6 +189,8 @@ actual fun PlatformWebView(
                                 startPage = FirstPage(view.url ?: startPage.url)
                                 webViewRestarts++
                             },
+                            // A new page replaces the one listening.
+                            onPageStarted = { dictation.retire() },
                             onPageFinished = { if (originOf(it) == origin) currentOnWorkspaceLoaded() },
                         )
                         webChromeClient = WorkspaceChromeClient(origin, fileChooser::show, requestMicrophone)
@@ -202,6 +209,8 @@ actual fun PlatformWebView(
                     }
                 },
                 onRelease = { view ->
+                    // Also when a gone renderer's web view is replaced: its page can't stop listening.
+                    dictation.retire()
                     CookieManager.getInstance().flush()
                     if (webView === view) webView = null
                     view.destroy()
@@ -381,7 +390,8 @@ private class WorkspaceChromeClient(
 
 /**
  * Keeps navigation inside the web view, saves cookies once each page has loaded, and reports when
- * the page's renderer was killed or crashed instead of letting it take the app down with it.
+ * a page starts loading and when the page's renderer was killed or crashed instead of letting it
+ * take the app down with it.
  *
  * Lint's MissingOnRenderProcessGone flags Kotlin's superclass call to the WebViewClient constructor
  * even though onRenderProcessGone is implemented here, hence the suppression.
@@ -389,8 +399,11 @@ private class WorkspaceChromeClient(
 @SuppressLint("MissingOnRenderProcessGone")
 private class CookieFlushingClient(
     private val onRendererGone: (WebView) -> Unit,
+    private val onPageStarted: () -> Unit,
     private val onPageFinished: (String) -> Unit,
 ) : WebViewClient() {
+    override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) = onPageStarted()
+
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
         onRendererGone(view)
         return true

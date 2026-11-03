@@ -59,31 +59,32 @@ internal class DictationOptions(val language: String?, val interimResults: Boole
  * Web Speech API's `SpeechRecognition` but no recognizer behind it, so it always fails with
  * `not-allowed`; [dictationScript] puts this one in its place. One recognition runs at a time:
  * starting another ends the previous one, as `aborted`. Use it on the main thread only.
+ *
+ * It listens only while the app is on screen ([resume] to [suspend]) and only for the page that
+ * asked. A start while the app is off screen waits, without events, until the app is back: pages
+ * such as a chat composer start again on every `end` while the user hasn't stopped dictating, so
+ * answering with an error would only make them retry, and none of them would get the microphone.
  */
 internal class Dictation(private val context: Context, private val requestMicrophone: RequestMicrophone) {
     private var current: Session? = null
+    private var onScreen = false
 
-    private class Session(val id: Int, val send: (String) -> Unit) {
+    private class Session(val id: Int, val options: DictationOptions, val send: (String) -> Unit) {
         var recognizer: SpeechRecognizer? = null
     }
 
-    /** Starts recognition [id] once the microphone is allowed; [send] takes its events (see [dictationScript]). */
+    /** Starts recognition [id] once the app is on screen and the microphone is allowed; [send] takes its events. */
     fun start(id: Int, options: DictationOptions, send: (String) -> Unit) {
         current?.let { end(it, "aborted") }
-        val session = Session(id, send)
+        val session = Session(id, options, send)
         current = session
-        requestMicrophone { granted ->
-            when {
-                current !== session -> Unit
-                !granted -> end(session, "not-allowed")
-                else -> listen(session, options)
-            }
-        }
+        if (onScreen) admit(session)
     }
 
     /** Stops listening; what was heard so far still comes as a final result. */
     fun stop(id: Int) {
-        current?.takeIf { it.id == id }?.recognizer?.stopListening()
+        val session = current?.takeIf { it.id == id } ?: return
+        session.recognizer?.stopListening() ?: end(session, null)
     }
 
     /** Stops listening without a result. */
@@ -91,12 +92,42 @@ internal class Dictation(private val context: Context, private val requestMicrop
         current?.takeIf { it.id == id }?.let { end(it, "aborted") }
     }
 
-    /** Ends any recognition, e.g. because the app left the screen. */
-    fun abortAll() {
+    /** The app is on screen: a start that waited for it begins. */
+    fun resume() {
+        onScreen = true
+        // Only a start made while off screen can be waiting: leaving the screen ended all others.
+        current?.let(::admit)
+    }
+
+    /** The app left the screen: stop listening, and let later starts wait for [resume]. */
+    fun suspend() {
+        onScreen = false
         current?.let { end(it, "aborted") }
     }
 
-    private fun listen(session: Session, options: DictationOptions) {
+    /** The page is gone (it navigated, reloaded or its web view closed): stop without telling it. */
+    fun retire() {
+        val session = current ?: return
+        current = null
+        session.recognizer?.destroy()
+        session.recognizer = null
+    }
+
+    private fun admit(session: Session) {
+        requestMicrophone { granted ->
+            when {
+                // Aborted, replaced, gone with its page or with the app leaving the screen meanwhile.
+                current !== session -> Unit
+
+                !granted -> end(session, "not-allowed")
+
+                else -> listen(session)
+            }
+        }
+    }
+
+    private fun listen(session: Session) {
+        val options = session.options
         val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
         session.recognizer = recognizer
         recognizer.setRecognitionListener(Listener(session, options))
