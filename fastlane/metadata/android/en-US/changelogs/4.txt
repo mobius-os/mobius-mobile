@@ -1,0 +1,1 @@
+You no longer have to sign in a second time when you first open a workspace. You can also delete your Möbius account from the account menu, which removes the app's saved data from your phone.
