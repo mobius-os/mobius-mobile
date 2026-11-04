@@ -1,0 +1,1 @@
+Files the workspace links to now download to your phone, and opening a mini app in your browser to install it no longer leaves the app on a blank page.
