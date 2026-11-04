@@ -12,6 +12,7 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebChromeClient.FileChooserParams
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -392,7 +393,8 @@ private class WorkspaceChromeClient(
 }
 
 /**
- * Keeps navigation inside the web view, saves cookies once each page has loaded, and reports when
+ * Keeps navigation inside the web view, except links for other apps (such as `intent://`, which
+ * WebView can't load), saves cookies once each page has loaded, and reports when
  * a page starts loading and when the page's renderer was killed or crashed instead of letting it
  * take the app down with it.
  *
@@ -406,6 +408,9 @@ private class CookieFlushingClient(
     private val onPageFinished: (String) -> Unit,
 ) : WebViewClient() {
     override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) = onPageStarted()
+
+    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+        request.isForMainFrame && openExternally(view.context, request.url.toString())
 
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
         onRendererGone(view)
