@@ -1,0 +1,59 @@
+package you.mobius.app
+
+import android.content.Intent
+import android.net.Uri
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class ExternalLinksTest {
+    private val context = RuntimeEnvironment.getApplication()
+    private val app get() = shadowOf(context)
+
+    // What the workspace links to for installing a mini app from a real browser.
+    private val installLink = "intent://example.mobius.you/apps/motion-lab?install=1" +
+        "#Intent;scheme=https;S.browser_fallback_url=" +
+        Uri.encode("https://example.mobius.you/apps/motion-lab?install=1") + ";end"
+
+    @Test
+    fun `web pages stay in the web view`() {
+        assertNull(externalIntent("https://example.mobius.you/apps"))
+        assertNull(externalIntent("about:blank"))
+        assertFalse(openExternally(context, "https://example.mobius.you/apps"))
+        assertNull(app.nextStartedActivity)
+    }
+
+    @Test
+    fun `an intent link opens its web address in the browser`() {
+        assertTrue(openExternally(context, installLink))
+        val started = assertNotNull(app.nextStartedActivity)
+        assertEquals(Intent.ACTION_VIEW, started.action)
+        assertEquals("https://example.mobius.you/apps/motion-lab?install=1", started.dataString)
+        assertTrue(started.hasCategory(Intent.CATEGORY_BROWSABLE))
+    }
+
+    @Test
+    fun `an intent link can't name a component or grant permissions`() {
+        val intent = assertNotNull(
+            externalIntent("intent://x#Intent;scheme=https;component=you.mobius.app/.MainActivity;launchFlags=0x3;end"),
+        )
+        assertNull(intent.component)
+        assertEquals(Intent.FLAG_ACTIVITY_NEW_TASK, intent.flags)
+    }
+
+    @Test
+    fun `other app links open in their app`() {
+        assertTrue(openExternally(context, "mailto:hi@mobius.you"))
+        assertEquals("mailto:hi@mobius.you", app.nextStartedActivity?.dataString)
+    }
+}
