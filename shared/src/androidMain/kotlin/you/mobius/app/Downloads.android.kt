@@ -38,15 +38,17 @@ internal fun startDownload(
     }
     // Given the generic type, guessFileName swaps the name's extension for ".bin" (app.apk → app.bin).
     val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType.takeUnless(::isGenericType))
-    val request = DownloadManager.Request(uri)
-        .setMimeType(downloadMimeType(fileName, mimeType))
-        .setTitle(fileName)
-        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
-    // The download manager makes its own request, so it needs the page's sign-in cookies.
-    CookieManager.getInstance().getCookie(url)?.let { request.addRequestHeader("Cookie", it) }
-    userAgent?.let { request.addRequestHeader("User-Agent", it) }
+    // Preparing the Downloads folder and enqueueing can both be refused (no shared storage, the
+    // download manager turned off); the browser downloads it then.
     val started = runCatching {
+        val request = DownloadManager.Request(uri)
+            .setMimeType(downloadMimeType(fileName, mimeType))
+            .setTitle(fileName)
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+        // The download manager makes its own request, so it needs the page's sign-in cookies.
+        CookieManager.getInstance().getCookie(url)?.let { request.addRequestHeader("Cookie", it) }
+        userAgent?.let { request.addRequestHeader("User-Agent", it) }
         context.getSystemService(DownloadManager::class.java).enqueue(request)
     }.isSuccess
     if (started) {
