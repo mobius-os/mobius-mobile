@@ -56,4 +56,30 @@ class ExternalLinksTest {
         assertTrue(openExternally(context, "mailto:hi@mobius.you"))
         assertEquals("mailto:hi@mobius.you", app.nextStartedActivity?.dataString)
     }
+
+    @Test
+    fun `an intent link to a file on the device is dropped`() {
+        val fileLink = "intent:///sdcard/test.txt#Intent;scheme=file;end"
+        assertNull(externalIntent(fileLink))
+        assertTrue(openExternally(context, fileLink))
+        assertNull(externalIntent("intent://media/external/1#Intent;scheme=content;end"))
+        assertNull(app.nextStartedActivity)
+    }
+
+    @Test
+    fun `an intent link with a malformed number is dropped`() {
+        listOf(
+            "i.count=x",
+            "l.count=x",
+            "f.count=x",
+            "d.count=x",
+            "s.count=x",
+            "b.flag=x",
+            "launchFlags=x",
+            "extendedLaunchFlags=x",
+        ).forEach { field ->
+            val link = "intent://x#Intent;scheme=https;$field;end"
+            assertTrue(openExternally(context, link), field)
+        }
+    }
 }
