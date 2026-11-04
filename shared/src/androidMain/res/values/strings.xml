@@ -2,4 +2,6 @@
     <string name="location_channel_name">Location sharing</string>
     <string name="location_notification_title">Sharing your location</string>
     <string name="location_notification_text">With %1$s</string>
+    <string name="download_started">Downloading %1$s</string>
+    <string name="download_unavailable">No app can download this file</string>
 </resources>

@@ -194,6 +194,9 @@ actual fun PlatformWebView(
                             onPageFinished = { if (originOf(it) == origin) currentOnWorkspaceLoaded() },
                         )
                         webChromeClient = WorkspaceChromeClient(origin, fileChooser::show, requestMicrophone)
+                        setDownloadListener { downloadUrl, userAgent, contentDisposition, mimeType, _ ->
+                            startDownload(context, downloadUrl, userAgent, contentDisposition, mimeType)
+                        }
                         if (origin != null) {
                             installNativeBridge(
                                 origin,
