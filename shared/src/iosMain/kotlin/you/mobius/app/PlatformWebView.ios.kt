@@ -203,12 +203,9 @@ private class WorkspaceLoads(
 
 /**
  * Opens links to a new window (`target="_blank"`, `window.open`), which WKWebView ignores without
- * a UI delegate: a page of the same site in this web view, as Android's WebView does, and other
- * sites in Safari, so leaving the workspace never strands it behind a page Back can't leave. Links
- * for other apps never get here: [WorkspaceLoads] already handed them to iOS. WebKit only lets a
- * page open a window when the user tapped something. A window without an http(s) address
- * (`about:blank`, `blob:`, `data:`) stays unopened: in this web view it would replace the
- * workspace page with one Back can't leave.
+ * a UI delegate, where [newWindowLink] says: other sites in Safari. Links for other apps never get
+ * here: [WorkspaceLoads] already handed them to iOS. WebKit only lets a page open a window when
+ * the user tapped something.
  *
  * Also lets the workspace page of [origin] use the microphone (for recording and its own speech
  * recognition) without WebKit's own prompt each time, as on Android. iOS still asks once for the
@@ -225,9 +222,12 @@ private class WorkspaceUi(private val origin: String?) :
         windowFeatures: WKWindowFeatures,
     ): WKWebView? {
         val request = forNavigationAction.request
-        val url = request.URL?.absoluteString?.takeIf(::isHttpUrl) ?: return null
-        val current = webView.URL?.absoluteString
-        if (current == null || isSameSite(url, current)) webView.loadRequest(request) else openOutside(url)
+        val url = request.URL?.absoluteString ?: return null
+        when (newWindowLink(url, webView.URL?.absoluteString)) {
+            NewWindowLink.WebView -> webView.loadRequest(request)
+            NewWindowLink.Browser -> openOutside(url)
+            NewWindowLink.Ignored -> Unit
+        }
         // No second web view: the page gets null back from window.open.
         return null
     }
