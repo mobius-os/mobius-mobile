@@ -58,6 +58,7 @@ import platform.WebKit.WKUserScript
 import platform.WebKit.WKUserScriptInjectionTime
 import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
+import platform.WebKit.WKWindowFeatures
 import platform.darwin.NSObject
 import platform.objc.class_replaceMethod
 import platform.objc.object_getClass
@@ -84,7 +85,7 @@ actual fun PlatformWebView(
     val workspaceLoads = remember(url) {
         WorkspaceLoads(originOf(url), firstPage.url, downloads) { currentOnWorkspaceLoaded() }
     }
-    val mediaCapture = remember(url) { WorkspaceMediaCapture(originOf(url)) }
+    val workspaceUi = remember(url) { WorkspaceUi(originOf(url)) }
     // Gesture recognizers hold their target and delegate weakly too.
     val edgeSwipeBack = remember { EdgeSwipeBack() }
     val nativeBridge = remember(url) { originOf(url)?.let { NativeBridge(it) { currentOnSignOut() } } }
@@ -111,7 +112,7 @@ actual fun PlatformWebView(
                 edgeSwipeBack.attachTo(this)
                 navigationDelegate = workspaceLoads
                 downloads.webView = this
-                UIDelegate = mediaCapture
+                UIDelegate = workspaceUi
                 hideKeyboardAccessoryBar()
                 nativeBridge?.attachTo(this)
                 NSURL.URLWithString(firstPage.url)?.let { address ->
@@ -201,14 +202,36 @@ private class WorkspaceLoads(
 }
 
 /**
- * Lets the workspace page of [origin] use the microphone (for recording and its own speech
+ * Opens links to a new window (`target="_blank"`, `window.open`), which WKWebView ignores without
+ * a UI delegate: a page of the same site in this web view, as Android's WebView does, and other
+ * sites in Safari, so leaving the workspace never strands it behind a page Back can't leave. Links
+ * for other apps never get here: [WorkspaceLoads] already handed them to iOS. WebKit only lets a
+ * page open a window when the user tapped something. A window without an http(s) address
+ * (`about:blank`, `blob:`, `data:`) stays unopened: in this web view it would replace the
+ * workspace page with one Back can't leave.
+ *
+ * Also lets the workspace page of [origin] use the microphone (for recording and its own speech
  * recognition) without WebKit's own prompt each time, as on Android. iOS still asks once for the
  * app's microphone permission. The camera keeps WebKit's prompt, and other sites, such as the
  * sign-in pages, and frames get neither.
  */
-private class WorkspaceMediaCapture(private val origin: String?) :
+private class WorkspaceUi(private val origin: String?) :
     NSObject(),
     WKUIDelegateProtocol {
+    override fun webView(
+        webView: WKWebView,
+        createWebViewWithConfiguration: WKWebViewConfiguration,
+        forNavigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures,
+    ): WKWebView? {
+        val request = forNavigationAction.request
+        val url = request.URL?.absoluteString?.takeIf(::isHttpUrl) ?: return null
+        val current = webView.URL?.absoluteString
+        if (current == null || isSameSite(url, current)) webView.loadRequest(request) else openOutside(url)
+        // No second web view: the page gets null back from window.open.
+        return null
+    }
+
     override fun webView(
         webView: WKWebView,
         requestMediaCapturePermissionForOrigin: WKSecurityOrigin,
