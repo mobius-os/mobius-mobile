@@ -27,3 +27,22 @@ internal fun schemeOf(url: String): String? = SchemeRegex.find(url)?.groupValues
 
 /** Whether [url] is an http(s) address, which a browser can open. */
 internal fun isHttpUrl(url: String): Boolean = schemeOf(url) == "http" || schemeOf(url) == "https"
+
+/** Where a link to a new window (`target="_blank"`, `window.open`) opens. */
+internal enum class NewWindowLink {
+    /** A page of the same site: in the web view, where Back returns from it. */
+    WebView,
+
+    /** Another site: in the browser, as Back can't leave it in the web view. */
+    Browser,
+
+    /** No http(s) address (`about:blank`, `blob:`, …): in the web view it would replace the page with one Back can't leave. */
+    Ignored,
+}
+
+/** Where a new-window link to [url] opens from the page at [current]. Links for other apps are handled before. */
+internal fun newWindowLink(url: String, current: String?): NewWindowLink = when {
+    !isHttpUrl(url) -> NewWindowLink.Ignored
+    current == null || isSameSite(url, current) -> NewWindowLink.WebView
+    else -> NewWindowLink.Browser
+}

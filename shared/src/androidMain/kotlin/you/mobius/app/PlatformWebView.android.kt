@@ -3,6 +3,7 @@ package you.mobius.app
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Message
 import android.speech.SpeechRecognizer
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -107,6 +108,7 @@ actual fun PlatformWebView(
     val store = rememberKeyValueStore()
     val sharedFolders = remember(folderAccess, store) { SharedFolders(folderAccess, store, Dispatchers.IO) }
     val scope = rememberCoroutineScope()
+    val newWindows = remember { NewWindows() }
 
     // Foreground tracking, while the app is on screen. LocationService does background tracking.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -180,6 +182,8 @@ actual fun PlatformWebView(
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
+                        // Links to a new window go to onCreateWindow rather than replacing this page.
+                        settings.setSupportMultipleWindows(true)
                         // Sign-in hops between the workspace, its identity provider and Google.
                         val cookies = CookieManager.getInstance()
                         cookies.setAcceptCookie(true)
@@ -194,7 +198,8 @@ actual fun PlatformWebView(
                             onPageStarted = { dictation.retire() },
                             onPageFinished = { if (originOf(it) == origin) currentOnWorkspaceLoaded() },
                         )
-                        webChromeClient = WorkspaceChromeClient(origin, fileChooser::show, requestMicrophone)
+                        webChromeClient =
+                            WorkspaceChromeClient(origin, fileChooser::show, requestMicrophone, newWindows)
                         setDownloadListener { downloadUrl, userAgent, contentDisposition, mimeType, _ ->
                             startDownload(context, downloadUrl, userAgent, contentDisposition, mimeType)
                         }
@@ -215,6 +220,7 @@ actual fun PlatformWebView(
                 onRelease = { view ->
                     // Also when a gone renderer's web view is replaced: its page can't stop listening.
                     dictation.retire()
+                    newWindows.close()
                     CookieManager.getInstance().flush()
                     if (webView === view) webView = null
                     view.destroy()
@@ -365,13 +371,21 @@ private fun WebView.canGoBackWithinSite(): Boolean {
  * Opens the file chooser for `<input type="file">`, which Android's WebView does nothing for until
  * a WebChromeClient handles it, and lets the workspace page use the microphone, which WebView
  * otherwise refuses without asking. Anything else a page asks for, such as the camera through
- * getUserMedia, stays refused.
+ * getUserMedia, stays refused. Links to a new window go to [newWindows], only when the user
+ * tapped something.
  */
 private class WorkspaceChromeClient(
     private val origin: String?,
     private val showFileChooser: ShowFileChooser,
     private val requestMicrophone: RequestMicrophone,
+    private val newWindows: NewWindows,
 ) : WebChromeClient() {
+    override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+        if (!isUserGesture) return false
+        newWindows.open(view, resultMsg)
+        return true
+    }
+
     override fun onShowFileChooser(
         webView: WebView,
         filePathCallback: ValueCallback<Array<Uri>>,

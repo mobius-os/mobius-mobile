@@ -133,4 +133,14 @@ class SharedCommonTest {
         assertFalse(isHttpUrl("blob:https://example.mobius.you/1234"))
         assertFalse(isHttpUrl("javascript:alert(1)"))
     }
+
+    @Test
+    fun newWindowLinksStayOnTheSiteAndSendOtherSitesToTheBrowser() {
+        val page = "https://example.mobius.you/chat"
+        assertEquals(NewWindowLink.WebView, newWindowLink("https://example.mobius.you/apps", page))
+        assertEquals(NewWindowLink.WebView, newWindowLink("https://example.mobius.you/apps", null))
+        assertEquals(NewWindowLink.Browser, newWindowLink("https://docs.example.com/", page))
+        assertEquals(NewWindowLink.Ignored, newWindowLink("about:blank", page))
+        assertEquals(NewWindowLink.Ignored, newWindowLink("blob:https://example.mobius.you/1234", page))
+    }
 }

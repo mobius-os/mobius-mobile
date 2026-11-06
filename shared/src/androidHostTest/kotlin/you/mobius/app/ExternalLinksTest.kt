@@ -2,6 +2,7 @@ package you.mobius.app
 
 import android.content.Intent
 import android.net.Uri
+import android.webkit.WebView
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -81,5 +82,39 @@ class ExternalLinksTest {
             val link = "intent://x#Intent;scheme=https;$field;end"
             assertTrue(openExternally(context, link), field)
         }
+    }
+
+    private fun workspacePage() = WebView(context).apply { loadUrl("https://example.mobius.you/chat") }
+
+    @Test
+    fun `a new window of the same site opens in the web view`() {
+        val view = workspacePage()
+        openNewWindowLink(view, "https://example.mobius.you/apps")
+        assertEquals("https://example.mobius.you/apps", shadowOf(view).lastLoadedUrl)
+        assertNull(app.nextStartedActivity)
+    }
+
+    @Test
+    fun `a new window of another site opens in the browser`() {
+        val view = workspacePage()
+        openNewWindowLink(view, "https://docs.example.com/")
+        assertEquals("https://example.mobius.you/chat", shadowOf(view).lastLoadedUrl)
+        val started = assertNotNull(app.nextStartedActivity)
+        assertEquals("https://docs.example.com/", started.dataString)
+        assertTrue(started.hasCategory(Intent.CATEGORY_BROWSABLE))
+    }
+
+    @Test
+    fun `a new window for another app opens that app`() {
+        openNewWindowLink(workspacePage(), "mailto:hi@mobius.you")
+        assertEquals("mailto:hi@mobius.you", app.nextStartedActivity?.dataString)
+    }
+
+    @Test
+    fun `a new window without a web address opens nothing`() {
+        val view = workspacePage()
+        openNewWindowLink(view, "about:blank")
+        assertEquals("https://example.mobius.you/chat", shadowOf(view).lastLoadedUrl)
+        assertNull(app.nextStartedActivity)
     }
 }

@@ -4,6 +4,12 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import java.net.URISyntaxException
 
 /**
@@ -83,4 +89,57 @@ private fun tryStart(context: Context, intent: Intent): Boolean = try {
 } catch (_: SecurityException) {
     // The activity isn't exported or needs a permission this app doesn't have.
     false
+}
+
+/**
+ * Opens a link to a new window (`target="_blank"`, `window.open`) from the page in [view]: a link
+ * for another app in that app ([openExternally]), anything else where [newWindowLink] says.
+ */
+internal fun openNewWindowLink(view: WebView, url: String) {
+    if (openExternally(view.context, url)) return
+    when (newWindowLink(url, view.url)) {
+        NewWindowLink.WebView -> view.loadUrl(url)
+
+        NewWindowLink.Browser -> tryStart(
+            view.context,
+            viewIntent(Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE),
+        )
+
+        NewWindowLink.Ignored -> Unit
+    }
+}
+
+/**
+ * Opens links to a new window with [openNewWindowLink]. WebView only tells the web view it opens
+ * the window in where the window goes, so a hidden web view takes each window, passes on the
+ * first address it loads, and is destroyed. A window that loads nothing (`window.open()`) is
+ * destroyed when the next one opens or on [close].
+ */
+internal class NewWindows {
+    private var pending: WebView? = null
+
+    /** Opens the window [resultMsg] asks for, from the page in [opener]. */
+    fun open(opener: WebView, resultMsg: Message) {
+        close()
+        val window = WebView(opener.context)
+        window.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (pending === view && request.isForMainFrame) {
+                    pending = null
+                    openNewWindowLink(opener, request.url.toString())
+                    // Not from inside its own callback.
+                    Handler(Looper.getMainLooper()).post { view.destroy() }
+                }
+                return true
+            }
+        }
+        pending = window
+        (resultMsg.obj as WebView.WebViewTransport).webView = window
+        resultMsg.sendToTarget()
+    }
+
+    fun close() {
+        pending?.destroy()
+        pending = null
+    }
 }
