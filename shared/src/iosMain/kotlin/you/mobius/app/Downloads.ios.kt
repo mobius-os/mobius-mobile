@@ -33,6 +33,13 @@ internal fun isAttachment(contentDisposition: String?): Boolean =
     contentDisposition?.trim()?.substringBefore(';')?.trim().equals("attachment", ignoreCase = true)
 
 /**
+ * The name to save a download as: the last part of the name the page suggests, never `.` or `..`,
+ * which would point outside the download's own folder.
+ */
+internal fun downloadFileName(suggested: String): String =
+    suggested.substringAfterLast('/').takeUnless { it.isBlank() || it == "." || it == ".." } ?: "download"
+
+/**
  * Saves the files the page downloads, which WKWebView does nothing with on its own, so a tap on a
  * file looks dead. WebKit fetches each one with the page's cookies into a folder of its own in
  * the app's temporary directory; then the share sheet opens with it, to save it to Files or open
@@ -45,7 +52,10 @@ internal class Downloads :
     WKDownloadDelegateProtocol {
     /** Where the share sheet opens. */
     var webView: WKWebView? = null
-    private val destinations = mutableMapOf<WKDownload, NSURL>()
+    private val destinations = mutableMapOf<WKDownload, Destination>()
+
+    /** A downloaded [file] and the [folder] made for it alone, which is deleted with it. */
+    private class Destination(val folder: NSURL, val file: NSURL)
 
     fun start(download: WKDownload) {
         download.delegate = this
@@ -59,32 +69,30 @@ internal class Downloads :
     ) {
         val folder = NSURL.fileURLWithPath(NSTemporaryDirectory())
             .URLByAppendingPathComponent("Downloads/${NSUUID().UUIDString}", isDirectory = true)
-        val created = folder != null &&
-            NSFileManager.defaultManager.createDirectoryAtURL(folder, true, null, null)
-        val name = suggestedFilename.substringAfterLast('/').ifBlank { "download" }
-        val destination = folder?.URLByAppendingPathComponent(name)?.takeIf { created }
-        if (destination != null) destinations[download] = destination
+            ?.takeIf { NSFileManager.defaultManager.createDirectoryAtURL(it, true, null, null) }
+        val file = folder?.URLByAppendingPathComponent(downloadFileName(suggestedFilename))
+        if (folder != null && file != null) destinations[download] = Destination(folder, file)
         // Null cancels the download, which then fails.
-        completionHandler(destination)
+        completionHandler(file)
     }
 
     override fun downloadDidFinish(download: WKDownload) {
-        val file = destinations.remove(download) ?: return
-        if (!share(file)) deleteFolderOf(file)
+        val destination = destinations.remove(download) ?: return
+        if (!share(destination)) delete(destination)
     }
 
     override fun download(download: WKDownload, didFailWithError: NSError, resumeData: NSData?) {
-        destinations.remove(download)?.let(::deleteFolderOf)
+        destinations.remove(download)?.let(::delete)
         val url = download.originalRequest?.URL?.absoluteString ?: return
         if (isHttpUrl(url)) openOutside(url)
     }
 
-    /** Opens the share sheet with [file]; false if there's no screen to show it on. */
-    private fun share(file: NSURL): Boolean {
+    /** Opens the share sheet with the downloaded file; false if there's no screen to show it on. */
+    private fun share(destination: Destination): Boolean {
         val view = webView ?: return false
         val screen = view.window?.rootViewController?.topmost() ?: return false
-        val sheet = UIActivityViewController(activityItems = listOf(file), applicationActivities = null)
-        sheet.completionWithItemsHandler = { _, _, _, _ -> deleteFolderOf(file) }
+        val sheet = UIActivityViewController(activityItems = listOf(destination.file), applicationActivities = null)
+        sheet.completionWithItemsHandler = { _, _, _, _ -> delete(destination) }
         // On iPad the sheet is a popover, which needs somewhere to point.
         sheet.popoverPresentationController?.let { popover ->
             popover.sourceView = view
@@ -96,7 +104,7 @@ internal class Downloads :
         return true
     }
 
-    private fun deleteFolderOf(file: NSURL) {
-        file.URLByDeletingLastPathComponent?.let { NSFileManager.defaultManager.removeItemAtURL(it, null) }
+    private fun delete(destination: Destination) {
+        NSFileManager.defaultManager.removeItemAtURL(destination.folder, null)
     }
 }
