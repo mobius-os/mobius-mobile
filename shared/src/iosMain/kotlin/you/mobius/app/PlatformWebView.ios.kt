@@ -38,10 +38,17 @@ import platform.UIKit.UIRectEdgeLeft
 import platform.UIKit.UIScreenEdgePanGestureRecognizer
 import platform.UIKit.UIView
 import platform.WebKit.WKContentWorld
+import platform.WebKit.WKFrameInfo
+import platform.WebKit.WKMediaCaptureType
 import platform.WebKit.WKNavigation
+import platform.WebKit.WKNavigationAction
+import platform.WebKit.WKNavigationActionPolicy
 import platform.WebKit.WKNavigationDelegateProtocol
+import platform.WebKit.WKPermissionDecision
 import platform.WebKit.WKScriptMessage
 import platform.WebKit.WKScriptMessageHandlerWithReplyProtocol
+import platform.WebKit.WKSecurityOrigin
+import platform.WebKit.WKUIDelegateProtocol
 import platform.WebKit.WKUserContentController
 import platform.WebKit.WKUserScript
 import platform.WebKit.WKUserScriptInjectionTime
@@ -70,6 +77,7 @@ actual fun PlatformWebView(
     val currentOnWorkspaceLoaded by rememberUpdatedState(onWorkspaceLoaded)
     // The web view holds its navigation delegate weakly.
     val workspaceLoads = remember(url) { WorkspaceLoads(originOf(url)) { currentOnWorkspaceLoaded() } }
+    val mediaCapture = remember(url) { WorkspaceMediaCapture(originOf(url)) }
     // Gesture recognizers hold their target and delegate weakly too.
     val edgeSwipeBack = remember { EdgeSwipeBack() }
     val nativeBridge = remember(url) { originOf(url)?.let { NativeBridge(it) { currentOnSignOut() } } }
@@ -95,6 +103,7 @@ actual fun PlatformWebView(
                 scrollView.backgroundColor = UIColor.blackColor
                 edgeSwipeBack.attachTo(this)
                 navigationDelegate = workspaceLoads
+                UIDelegate = mediaCapture
                 hideKeyboardAccessoryBar()
                 nativeBridge?.attachTo(this)
                 NSURL.URLWithString(firstPage.url)?.let { address ->
@@ -114,14 +123,64 @@ actual fun PlatformWebView(
 
 private const val PLATFORM = "ios"
 
-/** Runs [onLoaded] each time a page of [origin] has loaded. */
+/**
+ * Runs [onLoaded] each time a page of [origin] has loaded, and keeps navigation inside the web
+ * view, except links for other apps (such as `mailto:`), which iOS opens ([linkHandling]).
+ */
 private class WorkspaceLoads(private val origin: String?, private val onLoaded: () -> Unit) :
     NSObject(),
     WKNavigationDelegateProtocol {
+    override fun webView(
+        webView: WKWebView,
+        decidePolicyForNavigationAction: WKNavigationAction,
+        decisionHandler: (WKNavigationActionPolicy) -> Unit,
+    ) {
+        val url = decidePolicyForNavigationAction.request.URL?.absoluteString.orEmpty()
+        val handling = linkHandling(url)
+        if (handling == LinkHandling.InWebView) {
+            return decisionHandler(WKNavigationActionPolicy.WKNavigationActionPolicyAllow)
+        }
+        decisionHandler(WKNavigationActionPolicy.WKNavigationActionPolicyCancel)
+        // As on Android, only the page itself (or a link to a new window) opens another app, not a frame in it.
+        val frame = decidePolicyForNavigationAction.targetFrame
+        if (handling is LinkHandling.Outside && (frame == null || frame.mainFrame)) openOutside(handling.url)
+    }
+
     override fun webView(webView: WKWebView, didFinishNavigation: WKNavigation?) {
         if (origin != null && originOf(webView.URL?.absoluteString.orEmpty()) == origin) onLoaded()
     }
 }
+
+/**
+ * Lets the workspace page of [origin] use the microphone (for recording and its own speech
+ * recognition) without WebKit's own prompt each time, as on Android. iOS still asks once for the
+ * app's microphone permission. The camera keeps WebKit's prompt, and other sites, such as the
+ * sign-in pages, and frames get neither.
+ */
+private class WorkspaceMediaCapture(private val origin: String?) :
+    NSObject(),
+    WKUIDelegateProtocol {
+    override fun webView(
+        webView: WKWebView,
+        requestMediaCapturePermissionForOrigin: WKSecurityOrigin,
+        initiatedByFrame: WKFrameInfo,
+        type: WKMediaCaptureType,
+        decisionHandler: (WKPermissionDecision) -> Unit,
+    ) {
+        val requester = requestMediaCapturePermissionForOrigin.asOrigin()
+        val decision = when {
+            origin == null || !initiatedByFrame.mainFrame || originOf(requester) != origin ->
+                WKPermissionDecision.WKPermissionDecisionDeny
+
+            type == WKMediaCaptureType.WKMediaCaptureTypeMicrophone -> WKPermissionDecision.WKPermissionDecisionGrant
+
+            else -> WKPermissionDecision.WKPermissionDecisionPrompt
+        }
+        decisionHandler(decision)
+    }
+}
+
+private fun WKSecurityOrigin.asOrigin(): String = "$protocol://$host" + if (port != 0L) ":$port" else ""
 
 /** Adds `window.MobiusNative` (see [bridgeScript]) to the pages of [origin], and only to those. */
 private class NativeBridge(val origin: String, private val onSignOut: () -> Unit) :
@@ -181,7 +240,7 @@ private class NativeBridge(val origin: String, private val onSignOut: () -> Unit
     ) {
         // WebKit lets every page post to the handler, so check who's asking.
         val frame = didReceiveScriptMessage.frameInfo
-        val sender = frame.securityOrigin.run { "$protocol://$host" + if (port != 0L) ":$port" else "" }
+        val sender = frame.securityOrigin.asOrigin()
         val body = didReceiveScriptMessage.body as? Map<*, *>
         if (!frame.mainFrame || originOf(sender) != origin || body == null) {
             replyHandler(null, "Not allowed")

@@ -16,3 +16,11 @@ fun originOf(url: String): String? = UrlRegex.matchEntire(url)?.let { match ->
 
 /** Back navigation stays inside the workspace; earlier pages on other sites are sign-in steps. */
 fun isSameSite(url: String, other: String): Boolean = hostOf(url)?.let { it == hostOf(other) } ?: false
+
+/** Schemes a web view loads itself; a link with any other scheme is for another app. */
+internal val webSchemes = setOf("http", "https", "about", "data", "blob", "javascript", "file")
+
+private val SchemeRegex = Regex("""^([a-z][a-z0-9+.-]*):""", RegexOption.IGNORE_CASE)
+
+/** The lowercase scheme of [url], such as `mailto`, or null if it has none. */
+internal fun schemeOf(url: String): String? = SchemeRegex.find(url)?.groupValues?.get(1)?.lowercase()

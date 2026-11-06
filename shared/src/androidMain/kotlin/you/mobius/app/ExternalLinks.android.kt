@@ -6,9 +6,6 @@ import android.content.Intent
 import android.net.Uri
 import java.net.URISyntaxException
 
-/** Schemes the web view loads itself; any other link is for another app. */
-private val webSchemes = setOf("http", "https", "about", "data", "blob", "javascript", "file")
-
 /**
  * Schemes for the device's own files, which a page mustn't hand to another app. Launching a
  * `file:` address also throws FileUriExposedException.
