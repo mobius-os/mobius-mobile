@@ -24,3 +24,6 @@ private val SchemeRegex = Regex("""^([a-z][a-z0-9+.-]*):""", RegexOption.IGNORE_
 
 /** The lowercase scheme of [url], such as `mailto`, or null if it has none. */
 internal fun schemeOf(url: String): String? = SchemeRegex.find(url)?.groupValues?.get(1)?.lowercase()
+
+/** Whether [url] is an http(s) address, which a browser can open. */
+internal fun isHttpUrl(url: String): Boolean = schemeOf(url) == "http" || schemeOf(url) == "https"

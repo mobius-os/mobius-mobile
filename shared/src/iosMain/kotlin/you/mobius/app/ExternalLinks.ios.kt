@@ -38,7 +38,7 @@ private fun intentFallback(url: String): String? = url.substringAfter("#Intent;"
     .firstOrNull { it.startsWith(FALLBACK_URL) }
     ?.removePrefix(FALLBACK_URL)
     ?.let { (it as NSString).stringByRemovingPercentEncoding }
-    ?.takeIf { schemeOf(it) in setOf("http", "https") }
+    ?.takeIf(::isHttpUrl)
 
 /** Hands [url] to iOS, which opens it in its app; nothing happens if no app takes it. */
 internal fun openOutside(url: String) {

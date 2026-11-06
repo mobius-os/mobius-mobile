@@ -29,6 +29,7 @@ import platform.Foundation.NSNumber
 import platform.Foundation.NSSelectorFromString
 import platform.Foundation.NSStringFromClass
 import platform.Foundation.NSURL
+import platform.Foundation.NSURLRequest
 import platform.Foundation.setValue
 import platform.UIKit.UIColor
 import platform.UIKit.UIGestureRecognizer
@@ -38,12 +39,15 @@ import platform.UIKit.UIRectEdgeLeft
 import platform.UIKit.UIScreenEdgePanGestureRecognizer
 import platform.UIKit.UIView
 import platform.WebKit.WKContentWorld
+import platform.WebKit.WKDownload
 import platform.WebKit.WKFrameInfo
 import platform.WebKit.WKMediaCaptureType
 import platform.WebKit.WKNavigation
 import platform.WebKit.WKNavigationAction
 import platform.WebKit.WKNavigationActionPolicy
 import platform.WebKit.WKNavigationDelegateProtocol
+import platform.WebKit.WKNavigationResponse
+import platform.WebKit.WKNavigationResponsePolicy
 import platform.WebKit.WKPermissionDecision
 import platform.WebKit.WKScriptMessage
 import platform.WebKit.WKScriptMessageHandlerWithReplyProtocol
@@ -75,8 +79,11 @@ actual fun PlatformWebView(
 ) {
     val currentOnSignOut by rememberUpdatedState(onSignOut)
     val currentOnWorkspaceLoaded by rememberUpdatedState(onWorkspaceLoaded)
-    // The web view holds its navigation delegate weakly.
-    val workspaceLoads = remember(url) { WorkspaceLoads(originOf(url)) { currentOnWorkspaceLoaded() } }
+    // The web view holds its navigation delegate weakly, and a download its delegate.
+    val downloads = remember { Downloads() }
+    val workspaceLoads = remember(url) {
+        WorkspaceLoads(originOf(url), firstPage.url, downloads) { currentOnWorkspaceLoaded() }
+    }
     val mediaCapture = remember(url) { WorkspaceMediaCapture(originOf(url)) }
     // Gesture recognizers hold their target and delegate weakly too.
     val edgeSwipeBack = remember { EdgeSwipeBack() }
@@ -103,6 +110,7 @@ actual fun PlatformWebView(
                 scrollView.backgroundColor = UIColor.blackColor
                 edgeSwipeBack.attachTo(this)
                 navigationDelegate = workspaceLoads
+                downloads.webView = this
                 UIDelegate = mediaCapture
                 hideKeyboardAccessoryBar()
                 nativeBridge?.attachTo(this)
@@ -115,6 +123,7 @@ actual fun PlatformWebView(
         },
         // The content controller holds the bridge strongly, and the bridge holds the web view.
         onRelease = {
+            if (downloads.webView === it) downloads.webView = null
             it.configuration.userContentController.removeAllScriptMessageHandlers()
             nativeBridge?.close()
         },
@@ -125,10 +134,16 @@ private const val PLATFORM = "ios"
 
 /**
  * Runs [onLoaded] each time a page of [origin] has loaded, and keeps navigation inside the web
- * view, except links for other apps (such as `mailto:`), which iOS opens ([linkHandling]).
+ * view, except links for other apps (such as `mailto:`), which iOS opens ([linkHandling]), and
+ * files, which go to [downloads]. When WebKit's process for the page is killed or crashes, which
+ * leaves the web view blank, it reopens the page it was on.
  */
-private class WorkspaceLoads(private val origin: String?, private val onLoaded: () -> Unit) :
-    NSObject(),
+private class WorkspaceLoads(
+    private val origin: String?,
+    private val firstUrl: String,
+    private val downloads: Downloads,
+    private val onLoaded: () -> Unit,
+) : NSObject(),
     WKNavigationDelegateProtocol {
     override fun webView(
         webView: WKWebView,
@@ -138,7 +153,13 @@ private class WorkspaceLoads(private val origin: String?, private val onLoaded: 
         val url = decidePolicyForNavigationAction.request.URL?.absoluteString.orEmpty()
         val handling = linkHandling(url)
         if (handling == LinkHandling.InWebView) {
-            return decisionHandler(WKNavigationActionPolicy.WKNavigationActionPolicyAllow)
+            // A link with the `download` attribute.
+            val policy = if (decidePolicyForNavigationAction.shouldPerformDownload) {
+                WKNavigationActionPolicy.WKNavigationActionPolicyDownload
+            } else {
+                WKNavigationActionPolicy.WKNavigationActionPolicyAllow
+            }
+            return decisionHandler(policy)
         }
         decisionHandler(WKNavigationActionPolicy.WKNavigationActionPolicyCancel)
         // As on Android, only the page itself (or a link to a new window) opens another app, not a frame in it.
@@ -146,8 +167,36 @@ private class WorkspaceLoads(private val origin: String?, private val onLoaded: 
         if (handling is LinkHandling.Outside && (frame == null || frame.mainFrame)) openOutside(handling.url)
     }
 
+    override fun webView(
+        webView: WKWebView,
+        decidePolicyForNavigationResponse: WKNavigationResponse,
+        decisionHandler: (WKNavigationResponsePolicy) -> Unit,
+    ) {
+        decisionHandler(
+            if (isDownload(decidePolicyForNavigationResponse)) {
+                WKNavigationResponsePolicy.WKNavigationResponsePolicyDownload
+            } else {
+                WKNavigationResponsePolicy.WKNavigationResponsePolicyAllow
+            },
+        )
+    }
+
+    override fun webView(webView: WKWebView, navigationAction: WKNavigationAction, didBecomeDownload: WKDownload) {
+        downloads.start(didBecomeDownload)
+    }
+
+    override fun webView(webView: WKWebView, navigationResponse: WKNavigationResponse, didBecomeDownload: WKDownload) {
+        downloads.start(didBecomeDownload)
+    }
+
     override fun webView(webView: WKWebView, didFinishNavigation: WKNavigation?) {
         if (origin != null && originOf(webView.URL?.absoluteString.orEmpty()) == origin) onLoaded()
+    }
+
+    override fun webViewWebContentProcessDidTerminate(webView: WKWebView) {
+        // Without the first page's headers: a one-time code is used up.
+        val address = webView.URL ?: NSURL.URLWithString(firstUrl) ?: return
+        webView.loadRequest(NSURLRequest(uRL = address))
     }
 }
 
