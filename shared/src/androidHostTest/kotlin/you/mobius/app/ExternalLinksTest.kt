@@ -2,6 +2,10 @@ package you.mobius.app
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -116,5 +120,23 @@ class ExternalLinksTest {
         openNewWindowLink(view, "about:blank")
         assertEquals("https://example.mobius.you/chat", shadowOf(view).lastLoadedUrl)
         assertNull(app.nextStartedActivity)
+    }
+
+    @Test
+    fun `an empty new window whose renderer is gone is dropped without ending the app`() {
+        val opener = workspacePage()
+        val transport = opener.WebViewTransport()
+        val newWindows = NewWindows()
+        newWindows.open(opener, Message.obtain(Handler(Looper.getMainLooper())).apply { obj = transport })
+        val window = assertNotNull(transport.webView)
+        val gone = object : RenderProcessGoneDetail() {
+            override fun didCrash() = true
+
+            override fun rendererPriorityAtExit() = 0
+        }
+
+        assertTrue(shadowOf(window).webViewClient.onRenderProcessGone(window, gone))
+        assertTrue(shadowOf(window).wasDestroyCalled())
+        newWindows.close()
     }
 }

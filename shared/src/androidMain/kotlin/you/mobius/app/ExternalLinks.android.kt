@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -113,7 +114,8 @@ internal fun openNewWindowLink(view: WebView, url: String) {
  * Opens links to a new window with [openNewWindowLink]. WebView only tells the web view it opens
  * the window in where the window goes, so a hidden web view takes each window, passes on the
  * first address it loads, and is destroyed. A window that loads nothing (`window.open()`) is
- * destroyed when the next one opens or on [close].
+ * destroyed when the next one opens, on [close], or when its renderer is gone: left unhandled,
+ * that ends the whole app.
  */
 internal class NewWindows {
     private var pending: WebView? = null
@@ -130,6 +132,12 @@ internal class NewWindows {
                     // Not from inside its own callback.
                     Handler(Looper.getMainLooper()).post { view.destroy() }
                 }
+                return true
+            }
+
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                if (pending === view) pending = null
+                view.destroy()
                 return true
             }
         }
