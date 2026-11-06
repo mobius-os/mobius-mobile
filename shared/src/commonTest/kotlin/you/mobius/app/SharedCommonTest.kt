@@ -117,4 +117,11 @@ class SharedCommonTest {
         assertTrue(acceptsType(listOf("*/*"), "video/mp4"))
         assertFalse(acceptsType(listOf("image/*", "application/pdf"), "video/mp4"))
     }
+
+    @Test
+    fun schemeOfIsLowercaseAndNullWithoutOne() {
+        assertEquals("mailto", schemeOf("MAILTO:hi@mobius.you"))
+        assertEquals("itms-apps", schemeOf("itms-apps://apps.apple.com"))
+        assertEquals(null, schemeOf("/apps/motion-lab"))
+    }
 }

@@ -13,6 +13,11 @@
 	<!-- The camera opens for the workspace's Camera attachment item (FilePicker). -->
 	<key>NSCameraUsageDescription</key>
 	<string>Your workspace uses the camera to take photos and videos you attach.</string>
+	<!-- The workspace page records audio and uses speech recognition (PlatformWebView.ios.kt). -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Your workspace uses the microphone when you record or dictate.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Your workspace turns what you say into text when you dictate.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Your workspace uses your location while you share it.</string>
 	<key>UIBackgroundModes</key>
