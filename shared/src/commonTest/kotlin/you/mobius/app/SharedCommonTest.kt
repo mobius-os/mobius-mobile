@@ -124,4 +124,13 @@ class SharedCommonTest {
         assertEquals("itms-apps", schemeOf("itms-apps://apps.apple.com"))
         assertEquals(null, schemeOf("/apps/motion-lab"))
     }
+
+    @Test
+    fun isHttpUrlOnlyForWebAddresses() {
+        assertTrue(isHttpUrl("https://example.mobius.you/apps"))
+        assertTrue(isHttpUrl("HTTP://example.com"))
+        assertFalse(isHttpUrl("about:blank"))
+        assertFalse(isHttpUrl("blob:https://example.mobius.you/1234"))
+        assertFalse(isHttpUrl("javascript:alert(1)"))
+    }
 }
