@@ -23,8 +23,13 @@ import androidx.activity.result.contract.ActivityResultContracts.RequestMultiple
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.plus
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,8 +43,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -58,9 +65,16 @@ import org.json.JSONObject
 
 // Android's WebView doesn't keep the focused field above the keyboard on its own, so it shrinks
 // for the keyboard, but straight to the final height rather than following the animation.
+// At the bottom, the page draws behind the navigation bar, gesture handle or buttons alike, and
+// keeps its controls above it with env(safe-area-inset-bottom), which WebView sets from the bar
+// it overlaps. Frames in the page get 0 there, so the page must keep them above the bar itself.
+// With the keyboard up, the web view ends above the keyboard.
 @OptIn(ExperimentalLayoutApi::class)
 internal actual val webViewInsets: WindowInsets
-    @Composable get() = WindowInsets.screenInsetsWithoutIme.union(WindowInsets.imeAnimationTarget)
+    @Composable get() = WindowInsets.systemBars
+        .union(WindowInsets.displayCutout)
+        .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+        .union(WindowInsets.imeAnimationTarget)
 
 private const val PLATFORM = "android"
 
@@ -71,9 +85,11 @@ actual fun PlatformWebView(
     firstPage: FirstPage,
     onWorkspaceLoaded: () -> Unit,
     onSignOut: () -> Unit,
+    onPageColor: (Color?) -> Unit,
     modifier: Modifier,
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var pageColor by remember { mutableStateOf<Color?>(null) }
     // A web view whose renderer is gone can't be used again, so it's replaced with a new one,
     // which reopens the page it was on.
     var webViewRestarts by remember { mutableIntStateOf(0) }
@@ -162,6 +178,21 @@ actual fun PlatformWebView(
         }
     }
 
+    // The system bars show the page's color behind them, so their icons must stand out against it.
+    // The native screens are black, so the icons go back to light when the web view leaves.
+    val window = activity?.window
+    LaunchedEffect(pageColor) { onPageColor(pageColor) }
+    DisposableEffect(window, pageColor) {
+        val bars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        val lightPage = pageColor?.isLight == true
+        bars?.isAppearanceLightStatusBars = lightPage
+        bars?.isAppearanceLightNavigationBars = lightPage
+        onDispose {
+            bars?.isAppearanceLightStatusBars = false
+            bars?.isAppearanceLightNavigationBars = false
+        }
+    }
+
     // On the first workspace page, Back puts the app in the background, like leaving any app.
     BackHandler {
         val view = webView
@@ -195,7 +226,11 @@ actual fun PlatformWebView(
                                 webViewRestarts++
                             },
                             // A new page replaces the one listening.
-                            onPageStarted = { dictation.retire() },
+                            onPageStarted = {
+                                dictation.retire()
+                                // The next page reports its own color, if it has one.
+                                pageColor = null
+                            },
                             onPageFinished = { if (originOf(it) == origin) currentOnWorkspaceLoaded() },
                         )
                         webChromeClient =
@@ -212,6 +247,7 @@ actual fun PlatformWebView(
                                 scope = scope,
                             )
                             installDictation(origin, dictation)
+                            installPageColor(origin) { pageColor = it }
                         }
                         loadUrl(startPage.url, startPage.headers)
                         webView = this
@@ -352,6 +388,21 @@ private fun WebView.installDictation(origin: String, dictation: Dictation) {
     }
     val available = SpeechRecognizer.isRecognitionAvailable(context)
     WebViewCompat.addDocumentStartJavaScript(this, dictationScript(origin, available), allowedOrigins)
+}
+
+/** Reports the `theme-color` of [origin]'s pages ([pageColorScript]) to [onColor]. */
+private fun WebView.installPageColor(origin: String, onColor: (Color?) -> Unit) {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
+        !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+    ) {
+        return
+    }
+    val allowedOrigins = setOf(origin)
+    WebViewCompat.addWebMessageListener(this, PAGE_COLOR_CHANNEL, allowedOrigins) { _, message, _, isMainFrame, _ ->
+        if (isMainFrame) onColor(message.data?.let(::parseCssColor))
+    }
+    val post = "window.$PAGE_COLOR_CHANNEL && ((color) => window.$PAGE_COLOR_CHANNEL.postMessage(color))"
+    WebViewCompat.addDocumentStartJavaScript(this, pageColorScript(origin, post), allowedOrigins)
 }
 
 private const val MAX_ALTERNATIVES = 10
