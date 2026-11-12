@@ -1,12 +1,19 @@
 package you.mobius.app
 
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.plus
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.viewinterop.UIKitView
 import kotlin.coroutines.resume
 import kotlinx.cinterop.BetaInteropApi
@@ -37,6 +44,7 @@ import platform.UIKit.UIGestureRecognizerDelegateProtocol
 import platform.UIKit.UIGestureRecognizerStateEnded
 import platform.UIKit.UIRectEdgeLeft
 import platform.UIKit.UIScreenEdgePanGestureRecognizer
+import platform.UIKit.UIUserInterfaceStyle
 import platform.UIKit.UIView
 import platform.WebKit.WKContentWorld
 import platform.WebKit.WKDownload
@@ -50,6 +58,7 @@ import platform.WebKit.WKNavigationResponse
 import platform.WebKit.WKNavigationResponsePolicy
 import platform.WebKit.WKPermissionDecision
 import platform.WebKit.WKScriptMessage
+import platform.WebKit.WKScriptMessageHandlerProtocol
 import platform.WebKit.WKScriptMessageHandlerWithReplyProtocol
 import platform.WebKit.WKSecurityOrigin
 import platform.WebKit.WKUIDelegateProtocol
@@ -65,9 +74,12 @@ import platform.objc.object_getClass
 import platform.objc.sel_registerName
 
 // WKWebView handles the keyboard itself, like Safari: it stays full size under the keyboard
-// and scrolls the focused field into view.
+// and scrolls the focused field into view. At the bottom, the page draws behind the home
+// indicator and keeps its controls above it with env(safe-area-inset-bottom), which WebKit sets
+// from the safe area the web view overlaps. Frames in the page get 0 there, so the page must
+// keep them above the home indicator itself.
 internal actual val webViewInsets: WindowInsets
-    @Composable get() = WindowInsets.screenInsetsWithoutIme
+    @Composable get() = WindowInsets.screenInsetsWithoutIme.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable
@@ -76,8 +88,13 @@ actual fun PlatformWebView(
     firstPage: FirstPage,
     onWorkspaceLoaded: () -> Unit,
     onSignOut: () -> Unit,
+    onPageColor: (Color?) -> Unit,
     modifier: Modifier,
 ) {
+    var webView by remember { mutableStateOf<WKWebView?>(null) }
+    var pageColor by remember { mutableStateOf<Color?>(null) }
+    val pageColorReporter =
+        remember(url) { originOf(url)?.let { PageColorReporter(it) { color -> pageColor = color } } }
     val currentOnSignOut by rememberUpdatedState(onSignOut)
     val currentOnWorkspaceLoaded by rememberUpdatedState(onWorkspaceLoaded)
     // The web view holds its navigation delegate weakly, and a download its delegate.
@@ -98,6 +115,22 @@ actual fun PlatformWebView(
         PushBridge.tokenRefreshes.collect { nativeBridge?.dispatchTokenRefresh(it) }
     }
 
+    // The status bar shows the page's color behind it, so its text must stand out against it: the
+    // window's light or dark style picks dark or light text. Elsewhere it follows the phone again.
+    val window = webView?.window
+    LaunchedEffect(pageColor) { onPageColor(pageColor) }
+    DisposableEffect(window, pageColor) {
+        val color = pageColor
+        if (color != null) {
+            window?.overrideUserInterfaceStyle = if (color.isLight) {
+                UIUserInterfaceStyle.UIUserInterfaceStyleLight
+            } else {
+                UIUserInterfaceStyle.UIUserInterfaceStyleDark
+            }
+        }
+        onDispose { window?.overrideUserInterfaceStyle = UIUserInterfaceStyle.UIUserInterfaceStyleUnspecified }
+    }
+
     UIKitView(
         modifier = modifier,
         factory = {
@@ -115,6 +148,8 @@ actual fun PlatformWebView(
                 UIDelegate = workspaceUi
                 hideKeyboardAccessoryBar()
                 nativeBridge?.attachTo(this)
+                pageColorReporter?.attachTo(this)
+                webView = this
                 NSURL.URLWithString(firstPage.url)?.let { address ->
                     val request = NSMutableURLRequest(uRL = address)
                     firstPage.headers.forEach { (name, value) -> request.setValue(value, forHTTPHeaderField = name) }
@@ -125,6 +160,7 @@ actual fun PlatformWebView(
         // The content controller holds the bridge strongly, and the bridge holds the web view.
         onRelease = {
             if (downloads.webView === it) downloads.webView = null
+            if (webView === it) webView = null
             it.configuration.userContentController.removeAllScriptMessageHandlers()
             nativeBridge?.close()
         },
@@ -249,6 +285,34 @@ private class WorkspaceUi(private val origin: String?) :
             else -> WKPermissionDecision.WKPermissionDecisionPrompt
         }
         decisionHandler(decision)
+    }
+}
+
+/** Reports the `theme-color` of [origin]'s pages ([pageColorScript]) to [onColor]. */
+private class PageColorReporter(private val origin: String, private val onColor: (Color?) -> Unit) :
+    NSObject(),
+    WKScriptMessageHandlerProtocol {
+    fun attachTo(webView: WKWebView) {
+        val handlers = "window.webkit?.messageHandlers?.$PAGE_COLOR_CHANNEL"
+        val post = "$handlers && ((color) => $handlers.postMessage(color))"
+        val controller = webView.configuration.userContentController
+        controller.addUserScript(
+            WKUserScript(
+                source = pageColorScript(origin, post),
+                injectionTime = WKUserScriptInjectionTime.WKUserScriptInjectionTimeAtDocumentStart,
+                forMainFrameOnly = true,
+            ),
+        )
+        controller.addScriptMessageHandler(this, name = PAGE_COLOR_CHANNEL)
+    }
+
+    override fun userContentController(
+        userContentController: WKUserContentController,
+        didReceiveScriptMessage: WKScriptMessage,
+    ) {
+        val frame = didReceiveScriptMessage.frameInfo
+        if (!frame.mainFrame || originOf(frame.securityOrigin.asOrigin()) != origin) return
+        onColor((didReceiveScriptMessage.body as? String)?.let(::parseCssColor))
     }
 }
 

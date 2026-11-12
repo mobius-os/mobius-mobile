@@ -1,8 +1,10 @@
 package you.mobius.app
 
+import androidx.compose.ui.graphics.Color
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SharedCommonTest {
@@ -10,6 +12,17 @@ class SharedCommonTest {
     @Test
     fun example() {
         assertEquals(3, 1 + 2)
+    }
+
+    @Test
+    fun parseCssColorReadsOpaqueHexAndRgb() {
+        assertEquals(Color(0xFFF0EEEB), parseCssColor("#F0EEEB"))
+        assertEquals(Color(0xFFFFAA00), parseCssColor(" #fa0 "))
+        assertEquals(Color(240, 238, 235), parseCssColor("rgb(240, 238, 235)"))
+        assertEquals(Color(1, 2, 3), parseCssColor("rgba(1, 2, 3, 1)"))
+        assertNull(parseCssColor("rgba(1, 2, 3, 0.5)"))
+        assertNull(parseCssColor("#f0eeeb80"))
+        assertNull(parseCssColor("white"))
     }
 
     @Test

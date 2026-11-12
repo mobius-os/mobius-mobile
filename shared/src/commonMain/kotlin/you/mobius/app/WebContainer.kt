@@ -15,9 +15,14 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
@@ -25,14 +30,17 @@ import androidx.compose.ui.unit.dp
 /** Shows [url], a workspace page, starting on [firstPage] (see [Account.webSessionPage]). */
 @Composable
 fun WebContainer(url: String, firstPage: FirstPage, onWorkspaceLoaded: () -> Unit, onSignOut: () -> Unit) {
+    // Behind the system bars, so they take the page's color (its theme-color) rather than black.
+    var pageColor by remember { mutableStateOf<Color?>(null) }
     PlatformWebView(
         url = url,
         firstPage = firstPage,
         onWorkspaceLoaded = onWorkspaceLoaded,
         onSignOut = onSignOut,
+        onPageColor = { pageColor = it },
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(pageColor ?: Color.Black)
             .windowInsetsPadding(webViewInsets),
     )
 }
@@ -41,7 +49,8 @@ fun WebContainer(url: String, firstPage: FirstPage, onWorkspaceLoaded: () -> Uni
  * Back goes back a page within the workspace; there's no way back from it to the workspaces.
  * [onSignOut] runs when the page calls `MobiusNative.signOut()`. [url]'s site gets the bridge; the
  * web view loads [firstPage], which may be a sign-in step on another site that ends on [url].
- * [onWorkspaceLoaded] runs each time a page of [url]'s site has loaded.
+ * [onWorkspaceLoaded] runs each time a page of [url]'s site has loaded. [onPageColor] gets the
+ * page's `theme-color` (see [parseCssColor]) whenever it changes, or null when it has none.
  */
 @Composable
 expect fun PlatformWebView(
@@ -49,8 +58,71 @@ expect fun PlatformWebView(
     firstPage: FirstPage,
     onWorkspaceLoaded: () -> Unit,
     onSignOut: () -> Unit,
+    onPageColor: (Color?) -> Unit,
     modifier: Modifier,
 )
+
+/** The message channel [pageColorScript] reports the page's `theme-color` on. */
+internal const val PAGE_COLOR_CHANNEL = "mobiusPageColor"
+
+/**
+ * Sends the `content` of the page's `<meta name="theme-color">` whenever it changes (the page
+ * changes it with its light or dark theme), or "" when there's none, in pages from [origin] only.
+ * [post] is a JS expression for the function that sends it, or undefined when there's no channel.
+ */
+internal fun pageColorScript(origin: String, post: String): String =
+    """
+    (() => {
+      if (location.origin !== ${jsString(origin)}) return;
+      const post = $post;
+      if (!post) return;
+      let last = null;
+      const report = () => {
+        const color = document.querySelector('meta[name="theme-color"]')?.content ?? "";
+        if (color !== last) post(last = color);
+      };
+      const watchHead = () => {
+        new MutationObserver(report).observe(document.head,
+          { childList: true, subtree: true, attributes: true, attributeFilter: ["content", "name"] });
+        report();
+      };
+      if (document.head) {
+        watchHead();
+      } else {
+        const waiting = new MutationObserver(() => {
+          if (!document.head) return;
+          waiting.disconnect();
+          watchHead();
+        });
+        waiting.observe(document.documentElement, { childList: true });
+      }
+    })()
+    """.trimIndent()
+
+/** Whether text on this color should be dark, as on a light page; system bar icons follow it. */
+internal val Color.isLight: Boolean get() = luminance() > 0.5f
+
+/** An opaque CSS color in `#rgb`, `#rrggbb` or `rgb()`/`rgba()` form; null for anything else. */
+internal fun parseCssColor(css: String): Color? {
+    val value = css.trim().lowercase()
+    if (value.startsWith("#")) {
+        val hex = value.drop(1)
+        if (hex.any { it !in '0'..'9' && it !in 'a'..'f' }) return null
+        val rgb = when (hex.length) {
+            3 -> hex.map { "$it$it" }.joinToString("")
+            6 -> hex
+            else -> return null
+        }
+        return Color(0xFF000000 or rgb.toLong(16))
+    }
+    val match = Regex("""rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)\s*(?:[,/]\s*([\d.]+)\s*)?\)""")
+        .matchEntire(value) ?: return null
+    val (r, g, b, alpha) = match.destructured
+    if (alpha.isNotEmpty() && alpha.toDoubleOrNull() != 1.0) return null
+    val channels = listOf(r, g, b).map { it.toInt() }
+    if (channels.any { it > 255 }) return null
+    return Color(channels[0], channels[1], channels[2])
+}
 
 /**
  * The web view's padding. Unlike `safeContent`, it must not follow the keyboard frame by frame:
