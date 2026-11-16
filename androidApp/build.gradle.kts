@@ -8,12 +8,14 @@ plugins {
 
 // Firebase is configured from google-services.json, downloaded from the Firebase console; the staging
 // build's (another app ID, in its own Firebase project) is src/staging/google-services.json.
-// Without it a build still runs, just without push notifications.
-if (file("google-services.json").exists()) {
+// Without it a build still runs, just without push notifications. Either file is enough: the builds
+// without theirs skip it (the other file has no client for their app ID, which would fail them).
+val productionFirebase = file("google-services.json").exists()
+val stagingFirebase = file("src/staging/google-services.json").exists()
+if (productionFirebase || stagingFirebase) {
     apply(plugin = libs.plugins.googleServices.get().pluginId)
-    // The production file has no client for the staging app ID, which would fail the build.
-    if (!file("src/staging/google-services.json").exists()) {
-        tasks.matching { it.name == "processStagingGoogleServices" }.configureEach { enabled = false }
+    tasks.matching { it.name.startsWith("process") && it.name.endsWith("GoogleServices") }.configureEach {
+        enabled = if (name == "processStagingGoogleServices") stagingFirebase else productionFirebase
     }
 }
 
