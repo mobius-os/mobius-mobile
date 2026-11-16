@@ -763,6 +763,21 @@ class AccountTest {
         }
     }
 
+    @Test
+    fun wipeThatThePlatformNeverAnswersStillFinishes() = runTest {
+        val fixture = SessionFixture()
+        fixture.service.workspacesReply.complete(Result.failure(AccountException.Unauthorized()))
+
+        // wipeGate is never completed: the platform's removal callback doesn't come.
+        assertEquals(WorkspacesResult.SignedOut, fixture.account.loadWorkspaces())
+        assertEquals(1, fixture.platformWipes)
+        assertEquals(AccountState.SignedOut(SignOutReason.AccountDeleted), fixture.account.state.value)
+        assertNull(fixture.store.getString("recent_files"))
+
+        assertEquals(SignInResult.Success, fixture.account.signIn(approvingSheet, device))
+        assertEquals("token-b", fixture.tokens.token)
+    }
+
     // Notification URL allowlist
 
     @Test

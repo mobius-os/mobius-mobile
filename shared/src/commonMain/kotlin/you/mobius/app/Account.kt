@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Keeps the account token in the platform's secure storage (Keystore-encrypted, or the Keychain). */
 interface TokenStore {
@@ -127,6 +129,9 @@ private const val WEB_SESSIONS_KEY = "account_web_sessions"
  */
 private const val DELETE_PENDING_KEY = "account_delete_pending"
 private val DELETE_PENDING_WINDOW = 1.hours
+
+/** How long a deleted account's wipe waits for the platform to remove the web view's data. */
+private val LOCAL_DATA_WIPE_TIMEOUT = 10.seconds
 
 /**
  * The signed-in mobius.you account: the token in [tokens], the profile and the workspace
@@ -341,10 +346,12 @@ class Account(
      */
     private suspend fun wipe(current: String) = withContext(NonCancellable) {
         sessionLock.withLock {
-            // Another account signed in since; the deleted one's data went with its sign-out.
+            // Another account signed in since: wiping now would remove its session and data.
             if (token != current && token != null) return@withLock
             try {
-                localData.wipe()
+                // Bounded, as sign-in and sign-out wait for it: a platform that never answers
+                // must not lock the user out. What it hasn't removed by then can't sign anyone in.
+                withTimeoutOrNull(LOCAL_DATA_WIPE_TIMEOUT) { localData.wipe() }
             } catch (_: Exception) {
                 // The account is gone either way; what's left can't sign anyone in.
             }
