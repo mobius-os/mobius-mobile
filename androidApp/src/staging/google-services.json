@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "479964802363",
+    "project_id": "mobius-staging-d2677",
+    "storage_bucket": "mobius-staging-d2677.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:479964802363:android:87f40b6a876f902f661b1e",
+        "android_client_info": {
+          "package_name": "you.mobius.app.staging"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB_C5xzYGLO7Ou8w0EzwORRYCsGjb6blAw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
