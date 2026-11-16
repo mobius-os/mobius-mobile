@@ -78,7 +78,6 @@ import you.mobius.app.resources.workspaces_empty
 import you.mobius.app.resources.workspaces_subtitle
 import you.mobius.app.resources.workspaces_title
 
-private const val MOBIUS_WEBSITE = "https://mobius.you"
 internal val DimText = Color.White.copy(alpha = 0.6f)
 
 /** Errors, failures, and actions that can't be undone. */
@@ -152,7 +151,7 @@ internal fun WorkspacesScreen(
                             Text(stringResource(Res.string.workspaces_empty), color = Color.White, fontSize = 18.sp)
                             Spacer(Modifier.height(16.dp))
                             PrimaryButton(stringResource(Res.string.open_website)) {
-                                uriHandler.openUri(MOBIUS_WEBSITE)
+                                uriHandler.openUri(MobiusEnvironment.current.website)
                             }
                         }
                     }

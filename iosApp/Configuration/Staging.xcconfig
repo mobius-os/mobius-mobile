@@ -1,0 +1,10 @@
+#include "Config.xcconfig"
+
+// The staging app: talks to staging.mobius.you (MobiusEnvironment) and installs next to the
+// production app. Built with the Staging configuration ("iosApp Staging" scheme).
+PRODUCT_BUNDLE_IDENTIFIER=you.mobius.app.staging
+APP_DISPLAY_NAME=Möbius Staging
+MOBIUS_ENVIRONMENT=staging
+
+// The Kotlin framework only knows debug and release.
+KOTLIN_FRAMEWORK_BUILD_TYPE=release

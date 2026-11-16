@@ -160,7 +160,7 @@ private object WebAuthenticationSheet : AuthSheet {
         val authorizeUrl = NSURL.URLWithString(url)
             ?: return@suspendCancellableCoroutine continuation.resumeWithException(AuthSheetException("Bad URL"))
         lateinit var session: ASWebAuthenticationSession
-        session = ASWebAuthenticationSession(authorizeUrl, AUTH_CALLBACK_SCHEME) { callback, error ->
+        session = ASWebAuthenticationSession(authorizeUrl, MobiusEnvironment.current.authScheme) { callback, error ->
             if (active?.first === session) active = null
             if (!continuation.isActive) return@ASWebAuthenticationSession
             when {

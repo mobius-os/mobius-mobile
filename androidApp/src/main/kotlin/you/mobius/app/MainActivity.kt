@@ -30,6 +30,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        // Before the sign-in redirect is handled and App runs: both depend on it.
+        MobiusEnvironment.current = if (BuildConfig.STAGING) MobiusEnvironment.Staging else MobiusEnvironment.Production
 
         createNotificationChannel(this)
         PushBridge.registrationHandler = pushRegistrationHandler

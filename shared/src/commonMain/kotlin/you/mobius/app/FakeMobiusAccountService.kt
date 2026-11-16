@@ -104,10 +104,11 @@ class FakeAuthSheet : AuthSheet {
         deletingAccount = deleting
         request = answer
         try {
+            val redirect = MobiusEnvironment.current.authRedirectUri
             return when (answer.await()) {
-                FakeAuthAnswer.Approve -> "$AUTH_REDIRECT_URI?$success&state=$state"
-                FakeAuthAnswer.Deny -> "$AUTH_REDIRECT_URI?error=access_denied&state=$state"
-                FakeAuthAnswer.WrongState -> "$AUTH_REDIRECT_URI?$success&state=forged"
+                FakeAuthAnswer.Approve -> "$redirect?$success&state=$state"
+                FakeAuthAnswer.Deny -> "$redirect?error=access_denied&state=$state"
+                FakeAuthAnswer.WrongState -> "$redirect?$success&state=forged"
                 FakeAuthAnswer.Cancel -> null
             }
         } finally {
