@@ -17,8 +17,10 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 
@@ -643,6 +645,137 @@ class AccountTest {
             assertEquals(DeleteAccountResult.Failed(error), fixture.account.deleteAccount(sheet))
             fixture.assertSessionKept()
         }
+    }
+
+    // A session replaced or wiped while a request is under way
+
+    /** Answers the workspace list only when the test says, and signs in as account B. */
+    private class SlowService : MobiusAccountService {
+        val workspacesReply = CompletableDeferred<Result<List<Workspace>>>()
+        override fun authorizeUrl(codeChallenge: String, state: String, forceLogin: Boolean) =
+            "https://auth.example/?state=$state"
+        override fun deleteAccountUrl(state: String) = "https://delete.example/?state=$state"
+        override suspend fun exchange(code: String, codeVerifier: String, device: DeviceInfo) =
+            AccountSession("token-b", AccountProfile("acc_b", "b@example.com", "B"))
+        override suspend fun workspaces(token: String) = workspacesReply.await().getOrThrow()
+        override suspend fun webSession(token: String, returnTo: String) = FirstPage(returnTo)
+        override suspend fun revoke(token: String) {}
+    }
+
+    private val approvingSheet = AuthSheet { url -> "$AUTH_REDIRECT_URI?code=c&state=${Url(url).parameters["state"]}" }
+
+    /** Account A, signed in, whose delete-account page was opened lately, with local data to wipe. */
+    private inner class SessionFixture {
+        val tokens = MemoryTokenStore("token-a")
+        val store = MemoryStore().apply {
+            putString("account_email", "a@example.com")
+            putString("account_delete_pending", "0")
+            putString("recent_files", "content://doc/1\treport.pdf\tapplication/pdf")
+            putString("sharedFolders.ids", "f1")
+            putString("sharedFolder.f1", "content://tree/1")
+        }
+        val service = SlowService()
+        var platformWipes = 0
+        val wipeGate = CompletableDeferred<Unit>()
+        val account = Account(
+            service,
+            tokens,
+            store,
+            localData = LocalAccountData {
+                platformWipes++
+                wipeGate.await()
+            },
+            now = { 0L },
+        )
+    }
+
+    @Test
+    fun replyForAnEarlierSessionLeavesTheNewOneAlone() = runTest {
+        val replies = listOf(
+            Result.success(listOf(Workspace("mob_a", "A's", "https://a.example"))),
+            Result.failure(AccountException.Unauthorized()),
+        )
+        replies.forEach { reply ->
+            val fixture = SessionFixture()
+            fixture.wipeGate.complete(Unit)
+            val load = async { fixture.account.loadWorkspaces() }
+            runCurrent()
+            fixture.account.signOut()
+            assertEquals(SignInResult.Success, fixture.account.signIn(approvingSheet, device))
+
+            fixture.service.workspacesReply.complete(reply)
+            assertEquals(WorkspacesResult.SignedOut, load.await())
+            assertEquals("token-b", fixture.tokens.token)
+            assertEquals("b@example.com", assertIs<AccountState.SignedIn>(fixture.account.state.value).profile.email)
+            assertEquals(emptyList(), fixture.account.workspaceUrls)
+            assertEquals(0, fixture.platformWipes)
+        }
+    }
+
+    @Test
+    fun signInDuringAWipeWaitsForItAndStays() = runTest {
+        val fixture = SessionFixture()
+        fixture.service.workspacesReply.complete(Result.failure(AccountException.Unauthorized()))
+        val load = async { fixture.account.loadWorkspaces() }
+        runCurrent()
+        assertEquals(1, fixture.platformWipes)
+
+        val signIn = async { fixture.account.signIn(approvingSheet, device) }
+        runCurrent()
+        assertEquals("token-a", fixture.tokens.token)
+
+        fixture.wipeGate.complete(Unit)
+        assertEquals(SignInResult.Success, signIn.await())
+        assertEquals(WorkspacesResult.SignedOut, load.await())
+        assertEquals("token-b", fixture.tokens.token)
+        assertEquals("b@example.com", assertIs<AccountState.SignedIn>(fixture.account.state.value).profile.email)
+        assertNull(fixture.store.getString("recent_files"))
+    }
+
+    @Test
+    fun signingOutDuringAWipeStillWipesEverything() = runTest {
+        val fixture = SessionFixture()
+        var pushTokenDeletions = 0
+        PushBridge.registrationFinished("push-token")
+        PushBridge.tokenDeletionHandler = { pushTokenDeletions++ }
+        try {
+            fixture.service.workspacesReply.complete(Result.failure(AccountException.Unauthorized()))
+            val load = async { fixture.account.loadWorkspaces() }
+            runCurrent()
+            assertEquals(1, fixture.platformWipes)
+
+            // Signing out leaves the workspace screen, which cancels its request.
+            load.cancel()
+            val signOut = async { fixture.account.signOut() }
+            runCurrent()
+            fixture.wipeGate.complete(Unit)
+            signOut.await()
+
+            assertNull(fixture.tokens.token)
+            assertEquals(AccountState.SignedOut(SignOutReason.AccountDeleted), fixture.account.state.value)
+            assertNull(fixture.store.getString("recent_files"))
+            assertNull(fixture.store.getString("sharedFolders.ids"))
+            assertNull(fixture.store.getString("sharedFolder.f1"))
+            assertNull(PushBridge.token.value)
+            assertEquals(1, pushTokenDeletions)
+        } finally {
+            PushBridge.tokenDeletionHandler = null
+        }
+    }
+
+    @Test
+    fun wipeThatThePlatformNeverAnswersStillFinishes() = runTest {
+        val fixture = SessionFixture()
+        fixture.service.workspacesReply.complete(Result.failure(AccountException.Unauthorized()))
+
+        // wipeGate is never completed: the platform's removal callback doesn't come.
+        assertEquals(WorkspacesResult.SignedOut, fixture.account.loadWorkspaces())
+        assertEquals(1, fixture.platformWipes)
+        assertEquals(AccountState.SignedOut(SignOutReason.AccountDeleted), fixture.account.state.value)
+        assertNull(fixture.store.getString("recent_files"))
+
+        assertEquals(SignInResult.Success, fixture.account.signIn(approvingSheet, device))
+        assertEquals("token-b", fixture.tokens.token)
     }
 
     // Notification URL allowlist

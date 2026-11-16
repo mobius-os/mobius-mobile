@@ -4,9 +4,15 @@ import androidx.compose.runtime.Composable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Keeps the account token in the platform's secure storage (Keystore-encrypted, or the Keychain). */
 interface TokenStore {
@@ -124,6 +130,9 @@ private const val WEB_SESSIONS_KEY = "account_web_sessions"
 private const val DELETE_PENDING_KEY = "account_delete_pending"
 private val DELETE_PENDING_WINDOW = 1.hours
 
+/** How long a deleted account's wipe waits for the platform to remove the web view's data. */
+private val LOCAL_DATA_WIPE_TIMEOUT = 10.seconds
+
 /**
  * The signed-in mobius.you account: the token in [tokens], the profile and the workspace
  * addresses (for notification taps) in [store]. With [webSessionHandoff], the web view is signed in
@@ -143,6 +152,12 @@ class Account(
         if (token != null) AccountState.SignedIn(loadProfile()) else AccountState.SignedOut(),
     )
     val state: StateFlow<AccountState> = _state.asStateFlow()
+
+    /**
+     * Held while a deleted account's data is wiped, and by sign-in and sign-out to change the session:
+     * a new session only starts once the wipe is done, so the wipe can't sign it out or remove its data.
+     */
+    private val sessionLock = Mutex()
 
     /** The signed-in user's workspace addresses, as last loaded. */
     val workspaceUrls: List<String>
@@ -184,10 +199,13 @@ class Account(
     suspend fun webSessionPage(workspace: String, page: String): FirstPage? {
         val current = token ?: return null
         return try {
-            service.webSession(current, page).also { sessionAccepted() }
+            val first = service.webSession(current, page)
+            // Signed out (and maybe in again) meanwhile: the page is for the old session.
+            if (token != current) return null
+            sessionAccepted()
+            first
         } catch (_: AccountException.Unauthorized) {
-            // Only if it's still the same session; the user may have signed out and in meanwhile.
-            if (token == current) sessionRejected()
+            sessionRejected(current)
             null
         } catch (_: AccountException) {
             FirstPage(page)
@@ -223,12 +241,14 @@ class Account(
         } catch (e: AccountException) {
             return SignInResult.Failed(e.toError(AccountError.SignInFailed))
         }
-        tokens.save(session.token)
-        token = session.token
-        saveProfile(session.account)
-        // A new session: the web view may still be signed in as whoever used the app before.
-        store.putString(WEB_SESSIONS_KEY, "")
-        _state.value = AccountState.SignedIn(session.account)
+        sessionLock.withLock {
+            tokens.save(session.token)
+            token = session.token
+            saveProfile(session.account)
+            // A new session: the web view may still be signed in as whoever used the app before.
+            store.putString(WEB_SESSIONS_KEY, "")
+            _state.value = AccountState.SignedIn(session.account)
+        }
         return SignInResult.Success
     }
 
@@ -236,22 +256,25 @@ class Account(
         val current = token ?: return WorkspacesResult.SignedOut
         return try {
             val workspaces = service.workspaces(current)
+            // Signed out (and maybe in again) meanwhile: these are the old session's workspaces.
+            if (token != current) return WorkspacesResult.SignedOut
             store.putString(WORKSPACE_URLS_KEY, workspaces.joinToString("\n") { it.url })
             sessionAccepted()
             WorkspacesResult.Loaded(workspaces)
         } catch (_: AccountException.Unauthorized) {
-            // Only if it's still the same session; the user may have signed out and in meanwhile.
-            if (token == current) sessionRejected()
+            sessionRejected(current)
             WorkspacesResult.SignedOut
         } catch (e: AccountException) {
             WorkspacesResult.Failed(e.toError(AccountError.WorkspacesFailed))
         }
     }
 
-    /** Signs out locally straight away, then tells the server; that failing (offline) doesn't matter. */
+    /**
+     * Signs out locally straight away (after a running wipe, which signs out anyway), then tells the
+     * server; that failing (offline) doesn't matter.
+     */
     suspend fun signOut() {
-        val current = token ?: return
-        forget(null)
+        val current = sessionLock.withLock { token?.also { forget(null) } } ?: return
         try {
             service.revoke(current)
         } catch (e: CancellationException) {
@@ -305,29 +328,38 @@ class Account(
      */
     private suspend fun confirmDeleted(current: String): DeleteAccountResult = try {
         service.workspaces(current)
-        sessionAccepted()
+        if (token == current) sessionAccepted()
         DeleteAccountResult.Failed(AccountError.OtherAccountDeleted)
     } catch (_: AccountException.Unauthorized) {
-        wipe()
+        wipe(current)
         DeleteAccountResult.Deleted
     } catch (e: AccountException) {
         // Can't tell now (offline); [deletionPending] stays, so the next 401 wipes.
         DeleteAccountResult.Failed(e.toError(AccountError.DeleteAccountFailed))
     }
 
-    /** Removes everything the app keeps for the deleted account; the server already revoked the token. */
-    private suspend fun wipe() {
-        try {
-            localData.wipe()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // The account is gone either way; what's left can't sign anyone in.
+    /**
+     * Removes everything the app keeps for the deleted account of [current]; the server already
+     * revoked the token. Once started it finishes, even if the screen that started it goes away
+     * (signing out does that), as nothing would wipe what's left later: signing out ends the
+     * pending deletion.
+     */
+    private suspend fun wipe(current: String) = withContext(NonCancellable) {
+        sessionLock.withLock {
+            // Another account signed in since: wiping now would remove its session and data.
+            if (token != current && token != null) return@withLock
+            try {
+                // Bounded, as sign-in and sign-out wait for it: a platform that never answers
+                // must not lock the user out. What it hasn't removed by then can't sign anyone in.
+                withTimeoutOrNull(LOCAL_DATA_WIPE_TIMEOUT) { localData.wipe() }
+            } catch (_: Exception) {
+                // The account is gone either way; what's left can't sign anyone in.
+            }
+            forget(SignOutReason.AccountDeleted)
+            store.forgetRecentFiles()
+            store.forgetSharedFolders()
+            PushBridge.deleteToken()
         }
-        forget(SignOutReason.AccountDeleted)
-        store.forgetRecentFiles()
-        store.forgetSharedFolders()
-        PushBridge.deleteToken()
     }
 
     /** The server took the token, so the account wasn't deleted (that revokes it). */
@@ -335,9 +367,13 @@ class Account(
         store.putString(DELETE_PENDING_KEY, "")
     }
 
-    /** The server rejected the token: deleted on the delete-account page, if one was open lately; else expired. */
-    private suspend fun sessionRejected() {
-        if (deletionPending) wipe() else forget(SignOutReason.SessionExpired)
+    /**
+     * The server rejected [current]: deleted on the delete-account page, if one was open lately; else
+     * expired. Nothing to do if the user signed out (and maybe in again) meanwhile.
+     */
+    private suspend fun sessionRejected(current: String) {
+        if (token != current) return
+        if (deletionPending) wipe(current) else forget(SignOutReason.SessionExpired)
     }
 
     private fun forget(reason: SignOutReason?) {
