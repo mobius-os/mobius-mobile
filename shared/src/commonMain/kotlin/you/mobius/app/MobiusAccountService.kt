@@ -21,10 +21,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
-// www: the bare domain 301s to it, and a redirected POST can come back as a GET.
-const val MOBIUS_BASE_URL = "https://www.mobius.you"
-const val MOBIUS_CLIENT_ID = "mobius-mobile"
-
 /**
  * Whether opening a workspace first signs the web view in to mobius.you with a one-time link
  * ([MobiusAccountService.webSession]), so the workspace doesn't ask to sign in again.
@@ -65,15 +61,16 @@ sealed class AccountException(message: String, cause: Throwable? = null) : Excep
 /** The mobius.you account API used to sign in from the app; see [HttpMobiusAccountService]. */
 interface MobiusAccountService {
     /**
-     * The page to open in the auth sheet; it redirects to [AUTH_REDIRECT_URI]. With [forceLogin] it shows the
-     * login page even when the browser is already signed in to mobius.you, so another account can be used.
+     * The page to open in the auth sheet; it redirects to [MobiusEnvironment.authRedirectUri]. With
+     * [forceLogin] it shows the login page even when the browser is already signed in to mobius.you, so
+     * another account can be used.
      */
     fun authorizeUrl(codeChallenge: String, state: String, forceLogin: Boolean = false): String
 
     /**
      * The page to open in the auth sheet to delete the account. It has the user sign in again and confirm,
-     * deletes the account, and redirects to [AUTH_REDIRECT_URI] with `result=account_deleted` and [state]
-     * (or `error=access_denied` if the user backs out).
+     * deletes the account, and redirects to [MobiusEnvironment.authRedirectUri] with
+     * `result=account_deleted` and [state] (or `error=access_denied` if the user backs out).
      */
     fun deleteAccountUrl(state: String): String
 
@@ -107,17 +104,17 @@ internal fun HttpClientConfig<*>.accountClientDefaults() {
 }
 
 class HttpMobiusAccountService(
-    baseUrl: String = MOBIUS_BASE_URL,
+    private val environment: MobiusEnvironment = MobiusEnvironment.current,
     private val client: HttpClient = HttpClient { accountClientDefaults() },
 ) : MobiusAccountService {
-    private val baseUrl = baseUrl.trimEnd('/')
+    private val baseUrl = environment.baseUrl.trimEnd('/')
 
     override fun authorizeUrl(codeChallenge: String, state: String, forceLogin: Boolean): String =
         URLBuilder(baseUrl).apply {
             appendPathSegments("app", "v1", "authorize")
             parameters.append("response_type", "code")
-            parameters.append("client_id", MOBIUS_CLIENT_ID)
-            parameters.append("redirect_uri", AUTH_REDIRECT_URI)
+            parameters.append("client_id", environment.clientId)
+            parameters.append("redirect_uri", environment.authRedirectUri)
             parameters.append("code_challenge", codeChallenge)
             parameters.append("code_challenge_method", "S256")
             parameters.append("state", state)
@@ -126,13 +123,19 @@ class HttpMobiusAccountService(
 
     override fun deleteAccountUrl(state: String): String = URLBuilder(baseUrl).apply {
         appendPathSegments("app", "v1", "delete-account")
-        parameters.append("client_id", MOBIUS_CLIENT_ID)
-        parameters.append("redirect_uri", AUTH_REDIRECT_URI)
+        parameters.append("client_id", environment.clientId)
+        parameters.append("redirect_uri", environment.authRedirectUri)
         parameters.append("state", state)
     }.buildString()
 
     override suspend fun exchange(code: String, codeVerifier: String, device: DeviceInfo): AccountSession {
-        val body = TokenRequest(code = code, codeVerifier = codeVerifier, device = device)
+        val body = TokenRequest(
+            code = code,
+            codeVerifier = codeVerifier,
+            device = device,
+            clientId = environment.clientId,
+            redirectUri = environment.authRedirectUri,
+        )
         val response = call { client.post("$baseUrl/app/v1/token") { setBody(json(body)) } }
         return decode<TokenResponse>(response).let { AccountSession(it.token, it.account) }
     }
@@ -201,8 +204,8 @@ private class TokenRequest(
     @SerialName("code_verifier") val codeVerifier: String,
     val device: DeviceInfo,
     @SerialName("grant_type") val grantType: String = "authorization_code",
-    @SerialName("client_id") val clientId: String = MOBIUS_CLIENT_ID,
-    @SerialName("redirect_uri") val redirectUri: String = AUTH_REDIRECT_URI,
+    @SerialName("client_id") val clientId: String,
+    @SerialName("redirect_uri") val redirectUri: String,
 )
 
 @Serializable

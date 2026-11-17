@@ -104,7 +104,7 @@ private class KeystoreTokenStore(private val prefs: SharedPreferences) : TokenSt
 }
 
 /**
- * Passes the sign-in redirect ([AUTH_REDIRECT_URI]) from the activity to the waiting sign-in.
+ * Passes the sign-in redirect ([MobiusEnvironment.authRedirectUri]) from the activity to the waiting sign-in.
  * The activity calls [handle] with its launch intent and with each new intent.
  */
 object AuthRedirects {
@@ -113,7 +113,11 @@ object AuthRedirects {
     /** Returns whether [intent] was a sign-in redirect; one that no sign-in is waiting for is dropped. */
     fun handle(intent: Intent?): Boolean {
         val uri = intent?.data ?: return false
-        if (uri.scheme != AUTH_CALLBACK_SCHEME || uri.host != "auth" || uri.path != "/callback") return false
+        if (uri.scheme != MobiusEnvironment.current.authScheme || uri.host != "auth" ||
+            uri.path != "/callback"
+        ) {
+            return false
+        }
         pending?.complete(uri.toString())
         pending = null
         return true

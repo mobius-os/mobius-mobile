@@ -6,10 +6,17 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
-// Firebase is configured from google-services.json, downloaded from the Firebase console.
-// Without it the app still builds and runs, just without push notifications.
-if (file("google-services.json").exists()) {
+// Firebase is configured from google-services.json, downloaded from the Firebase console; the staging
+// build's (another app ID, in its own Firebase project) is src/staging/google-services.json.
+// Without it a build still runs, just without push notifications. Either file is enough: the builds
+// without theirs skip it (the other file has no client for their app ID, which would fail them).
+val productionFirebase = file("google-services.json").exists()
+val stagingFirebase = file("src/staging/google-services.json").exists()
+if (productionFirebase || stagingFirebase) {
     apply(plugin = libs.plugins.googleServices.get().pluginId)
+    tasks.matching { it.name.startsWith("process") && it.name.endsWith("GoogleServices") }.configureEach {
+        enabled = if (name == "processStagingGoogleServices") stagingFirebase else productionFirebase
+    }
 }
 
 // Release signing uses the upload key described in keystore.properties at the repo root
@@ -49,6 +56,9 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 8
         versionName = "1.4"
+        // Production: the sign-in redirect's scheme (MobiusEnvironment.authScheme) and mobius.you.
+        manifestPlaceholders["authScheme"] = "you.mobius.app"
+        buildConfigField("boolean", "STAGING", "false")
     }
     keystoreProperties?.let { props ->
         signingConfigs {
@@ -76,6 +86,15 @@ android {
                 "proguard-rules.pro",
             )
         }
+        // Talks to staging.mobius.you, installs next to the production app ("Möbius Staging") and goes
+        // to testers, not to Google Play. Debuggable and signed with the debug key, like debug.
+        create("staging") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".staging"
+            versionNameSuffix = "-staging"
+            manifestPlaceholders["authScheme"] = "you.mobius.app.staging"
+            buildConfigField("boolean", "STAGING", "true")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -83,6 +102,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     lint {
         abortOnError = true
@@ -90,3 +110,6 @@ android {
         checkDependencies = true
     }
 }
+
+// The staging app goes to testers, not through Google Play's checks: build it, so it keeps building.
+tasks.named("check") { dependsOn("assembleStaging") }

@@ -27,7 +27,7 @@ internal expect fun rememberTokenStore(): TokenStore
 /** The system sign-in sheet: Custom Tabs on Android, `ASWebAuthenticationSession` on iOS. */
 fun interface AuthSheet {
     /**
-     * Opens [url] and returns the URL it redirected to on [AUTH_REDIRECT_URI], or null if the user
+     * Opens [url] and returns the URL it redirected to on [MobiusEnvironment.authRedirectUri], or null if the user
      * closed it. Throws [AuthSheetException] if it can't be opened.
      */
     suspend fun open(url: String): String?

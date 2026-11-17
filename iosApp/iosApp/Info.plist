@@ -2,9 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Home screen name; PRODUCT_NAME stays ASCII (Mobius) for the binary and bundle. -->
+	<!-- Home screen name, from the xcconfig (Möbius, or Möbius Staging). -->
 	<key>CFBundleDisplayName</key>
-	<string>Möbius</string>
+	<string>$(APP_DISPLAY_NAME)</string>
+	<!-- Which mobius.you the app talks to; read by MainViewController. -->
+	<key>MobiusEnvironment</key>
+	<string>$(MOBIUS_ENVIRONMENT)</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<!-- AppDelegate passes the APNs token to Firebase itself, so Firebase needn't swizzle it. -->

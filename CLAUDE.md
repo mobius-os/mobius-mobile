@@ -9,6 +9,7 @@ Kotlin Multiplatform + Compose Multiplatform app targeting Android and iOS (no d
 ## Commands
 
 - Build Android debug APK: `./gradlew :androidApp:assembleDebug`
+- Staging app (talks to `staging.mobius.you`, installs next to the production app as "Möbius Staging"): Android `./gradlew :androidApp:assembleStaging` (`staging` build type, app ID `you.mobius.app.staging`, debuggable, debug-signed; built by `check`); iOS the "iosApp Staging" scheme (`Staging` configuration, `iosApp/Configuration/Staging.xcconfig`, `AppIcon-Staging`). The apps pick the server through `MobiusEnvironment` (shared code), set at launch from `BuildConfig.STAGING` / the `MobiusEnvironment` Info.plist key; its sign-in redirect scheme is `you.mobius.app.staging`. Staging push needs its own Firebase config (`androidApp/src/staging/google-services.json`); without it the staging build has no push.
 - Build the Google Play bundle: `./gradlew :androidApp:bundleRelease` → `androidApp/build/outputs/bundle/release/androidApp-release.aab`. It is signed with the upload key from the git-ignored `keystore.properties` at the repo root (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`; `storeFile` is relative to the repo root or absolute); without that file the bundle is unsigned. Raise `versionCode` in `androidApp/build.gradle.kts` before every upload.
 - Android/host tests: `./gradlew :shared:testAndroidHostTest`
 - iOS simulator tests: `./gradlew :shared:iosSimulatorArm64Test`

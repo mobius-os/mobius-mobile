@@ -40,14 +40,10 @@ internal fun constantTimeEquals(a: String, b: String): Boolean {
     return diff == 0
 }
 
-/** Where the authorize page sends the browser back to; registered for the app on both platforms. */
-const val AUTH_CALLBACK_SCHEME = "you.mobius.app"
-const val AUTH_REDIRECT_URI = "$AUTH_CALLBACK_SCHEME://auth/callback"
-
 /** The `result` the delete-account page redirects with once the account is deleted. */
 const val ACCOUNT_DELETED_RESULT = "account_deleted"
 
-/** What the authorize or delete-account page sent back in the redirect to [AUTH_REDIRECT_URI]. */
+/** What the authorize or delete-account page sent back in the redirect to [MobiusEnvironment.authRedirectUri]. */
 sealed interface AuthRedirect {
     class Code(val code: String) : AuthRedirect
 
@@ -62,13 +58,13 @@ sealed interface AuthRedirect {
 
     data object MissingCode : AuthRedirect
 
-    /** Not a redirect to [AUTH_REDIRECT_URI] at all. */
+    /** Not a redirect to [MobiusEnvironment.authRedirectUri] at all. */
     data object NotCallback : AuthRedirect
 }
 
 fun parseAuthRedirect(url: String, expectedState: String): AuthRedirect {
     val withoutFragment = url.substringBefore('#')
-    if (!withoutFragment.substringBefore('?').equals(AUTH_REDIRECT_URI, ignoreCase = true)) {
+    if (!withoutFragment.substringBefore('?').equals(MobiusEnvironment.current.authRedirectUri, ignoreCase = true)) {
         return AuthRedirect.NotCallback
     }
     val query = parseQueryString(withoutFragment.substringAfter('?', ""))

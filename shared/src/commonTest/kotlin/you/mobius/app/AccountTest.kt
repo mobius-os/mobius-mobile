@@ -48,6 +48,7 @@ class AccountTest {
     }
 
     private val device = DeviceInfo("Test phone", "android")
+    private val redirectUri = MobiusEnvironment.Production.authRedirectUri
 
     // PKCE and state
 
@@ -102,19 +103,19 @@ class AccountTest {
 
     @Test
     fun parseAuthRedirectRejectsWrongOrMissingState() {
-        assertEquals(AuthRedirect.StateMismatch, parseAuthRedirect("$AUTH_REDIRECT_URI?code=abc&state=other", "s1"))
-        assertEquals(AuthRedirect.StateMismatch, parseAuthRedirect("$AUTH_REDIRECT_URI?code=abc", "s1"))
+        assertEquals(AuthRedirect.StateMismatch, parseAuthRedirect("$redirectUri?code=abc&state=other", "s1"))
+        assertEquals(AuthRedirect.StateMismatch, parseAuthRedirect("$redirectUri?code=abc", "s1"))
         // A wrong state wins over an error, which could be forged too.
         assertEquals(
             AuthRedirect.StateMismatch,
-            parseAuthRedirect("$AUTH_REDIRECT_URI?error=access_denied&state=x", "s1"),
+            parseAuthRedirect("$redirectUri?error=access_denied&state=x", "s1"),
         )
     }
 
     @Test
     fun parseAuthRedirectRejectsMissingCode() {
-        assertEquals(AuthRedirect.MissingCode, parseAuthRedirect("$AUTH_REDIRECT_URI?state=s1", "s1"))
-        assertEquals(AuthRedirect.MissingCode, parseAuthRedirect("$AUTH_REDIRECT_URI?code=&state=s1", "s1"))
+        assertEquals(AuthRedirect.MissingCode, parseAuthRedirect("$redirectUri?state=s1", "s1"))
+        assertEquals(AuthRedirect.MissingCode, parseAuthRedirect("$redirectUri?code=&state=s1", "s1"))
     }
 
     @Test
@@ -131,12 +132,30 @@ class AccountTest {
         assertEquals("www.mobius.you", url.host)
         assertEquals("/app/v1/authorize", url.encodedPath)
         assertEquals("code", url.parameters["response_type"])
-        assertEquals(MOBIUS_CLIENT_ID, url.parameters["client_id"])
-        assertEquals(AUTH_REDIRECT_URI, url.parameters["redirect_uri"])
+        assertEquals("mobius-mobile", url.parameters["client_id"])
+        assertEquals(redirectUri, url.parameters["redirect_uri"])
         assertEquals("challenge", url.parameters["code_challenge"])
         assertEquals("S256", url.parameters["code_challenge_method"])
         assertEquals("state1", url.parameters["state"])
         assertNull(url.parameters["prompt"])
+    }
+
+    @Test
+    fun stagingSignsInOnStagingAndOnlyTakesItsOwnRedirect() {
+        val url = Url(HttpMobiusAccountService(MobiusEnvironment.Staging).authorizeUrl("challenge", "state1"))
+        assertEquals("staging.mobius.you", url.host)
+        assertEquals("you.mobius.app.staging://auth/callback", url.parameters["redirect_uri"])
+
+        MobiusEnvironment.current = MobiusEnvironment.Staging
+        try {
+            assertIs<AuthRedirect.Code>(
+                parseAuthRedirect("you.mobius.app.staging://auth/callback?code=c&state=s1", "s1"),
+            )
+            // The production app's redirect is not this app's.
+            assertEquals(AuthRedirect.NotCallback, parseAuthRedirect("$redirectUri?code=c&state=s1", "s1"))
+        } finally {
+            MobiusEnvironment.current = MobiusEnvironment.Production
+        }
     }
 
     @Test
@@ -166,7 +185,7 @@ class AccountTest {
     fun signInEndsCancelledDeniedOrFailedWithoutToken() = runTest {
         val answers = mapOf<AuthSheet, (SignInResult) -> Unit>(
             AuthSheet { null } to { assertEquals(SignInResult.Cancelled, it) },
-            AuthSheet { "$AUTH_REDIRECT_URI?code=x&state=forged" } to { assertIs<SignInResult.Failed>(it) },
+            AuthSheet { "$redirectUri?code=x&state=forged" } to { assertIs<SignInResult.Failed>(it) },
             AuthSheet { throw AuthSheetException("No browser") } to { assertIs<SignInResult.Failed>(it) },
         )
         answers.forEach { (sheet, check) ->
@@ -182,7 +201,7 @@ class AccountTest {
     fun signInNetworkErrorGivesMessage() = runTest {
         val service = FakeMobiusAccountService({ FakeServerConfig(failure = FakeFailure.SignInNetwork) }, 0)
         val account = Account(service, MemoryTokenStore(), MemoryStore())
-        val sheet = AuthSheet { url -> "$AUTH_REDIRECT_URI?code=fake-code&state=${Url(url).parameters["state"]}" }
+        val sheet = AuthSheet { url -> "$redirectUri?code=fake-code&state=${Url(url).parameters["state"]}" }
         val result = assertIs<SignInResult.Failed>(account.signIn(sheet, device))
         assertEquals(AccountError.Network, result.error)
     }
@@ -402,8 +421,8 @@ class AccountTest {
         assertEquals("https", url.protocol.name)
         assertEquals("www.mobius.you", url.host)
         assertEquals("/app/v1/delete-account", url.encodedPath)
-        assertEquals(MOBIUS_CLIENT_ID, url.parameters["client_id"])
-        assertEquals(AUTH_REDIRECT_URI, url.parameters["redirect_uri"])
+        assertEquals("mobius-mobile", url.parameters["client_id"])
+        assertEquals(redirectUri, url.parameters["redirect_uri"])
         assertEquals("state1", url.parameters["state"])
         assertEquals(setOf("client_id", "redirect_uri", "state"), url.parameters.names())
     }
@@ -412,13 +431,13 @@ class AccountTest {
     fun parseAuthRedirectReturnsAccountDeletedOnlyForThisState() {
         assertEquals(
             AuthRedirect.AccountDeleted,
-            parseAuthRedirect("$AUTH_REDIRECT_URI?result=account_deleted&state=s1", "s1"),
+            parseAuthRedirect("$redirectUri?result=account_deleted&state=s1", "s1"),
         )
         assertEquals(
             AuthRedirect.StateMismatch,
-            parseAuthRedirect("$AUTH_REDIRECT_URI?result=account_deleted&state=other", "s1"),
+            parseAuthRedirect("$redirectUri?result=account_deleted&state=other", "s1"),
         )
-        assertEquals(AuthRedirect.MissingCode, parseAuthRedirect("$AUTH_REDIRECT_URI?result=other&state=s1", "s1"))
+        assertEquals(AuthRedirect.MissingCode, parseAuthRedirect("$redirectUri?result=other&state=s1", "s1"))
     }
 
     /** A signed-in account with something in every place the app keeps per-account data. */
@@ -634,10 +653,10 @@ class AccountTest {
     fun deletePageThatCantOpenOrFailsKeepsTheSession() = runTest {
         val sheets = mapOf(
             AuthSheet { throw AuthSheetException("No browser") } to AccountError.NoBrowser,
-            AuthSheet { url -> "$AUTH_REDIRECT_URI?error=server_error&state=${Url(url).parameters["state"]}" } to
+            AuthSheet { url -> "$redirectUri?error=server_error&state=${Url(url).parameters["state"]}" } to
                 AccountError.DeleteAccountFailed,
             // The sign-in answer is not a deletion.
-            AuthSheet { url -> "$AUTH_REDIRECT_URI?code=abc&state=${Url(url).parameters["state"]}" } to
+            AuthSheet { url -> "$redirectUri?code=abc&state=${Url(url).parameters["state"]}" } to
                 AccountError.DeleteAccountFailed,
         )
         sheets.forEach { (sheet, error) ->
@@ -662,7 +681,7 @@ class AccountTest {
         override suspend fun revoke(token: String) {}
     }
 
-    private val approvingSheet = AuthSheet { url -> "$AUTH_REDIRECT_URI?code=c&state=${Url(url).parameters["state"]}" }
+    private val approvingSheet = AuthSheet { url -> "$redirectUri?code=c&state=${Url(url).parameters["state"]}" }
 
     /** Account A, signed in, whose delete-account page was opened lately, with local data to wipe. */
     private inner class SessionFixture {
