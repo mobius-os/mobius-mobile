@@ -197,6 +197,63 @@ class ExternalLinksTest {
     }
 
     @Test
+    fun `the staging app sends only production mobius_you to a proxy that isn't there`() {
+        assertNull(offLimitsProxyConfig(MobiusEnvironment.Production))
+        val config = assertNotNull(offLimitsProxyConfig(MobiusEnvironment.Staging))
+        assertTrue(config.isReverseBypassEnabled)
+        assertEquals(setOf("mobius.you", "www.mobius.you"), config.bypassRules.toSet())
+        assertEquals(listOf("127.0.0.1:2"), config.proxyRules.map { it.url })
+    }
+
+    @Test
+    fun `the staging app goes back from production mobius_you that got into its history and says why`() {
+        val view = workspacePage()
+        shadowOf(view).setCanGoBack(true)
+        val blocked = mutableListOf<String>()
+        val client = workspaceClient(blocked::add)
+        inStaging {
+            client.doUpdateVisitedHistory(view, "https://example.mobius.you/apps", false)
+            client.doUpdateVisitedHistory(view, "https://www.mobius.you/", false)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("https://www.mobius.you/"), blocked)
+        assertEquals(1, shadowOf(view).goBackInvocations)
+    }
+
+    @Test
+    fun `the staging app says why production mobius_you failed to load after a redirect`() {
+        val view = workspacePage()
+        val blocked = mutableListOf<String>()
+        val client = workspaceClient(blocked::add)
+        inStaging {
+            client.onReceivedError(view, formPost("https://www.mobius.you/"), null)
+            client.onReceivedError(view, formPost("https://www.mobius.you/", mainFrame = false), null)
+            client.onReceivedError(view, formPost("https://example.mobius.you/apps"), null)
+        }
+        assertEquals(listOf("https://www.mobius.you/"), blocked)
+        assertEquals(0, shadowOf(view).goBackInvocations)
+    }
+
+    @Test
+    fun `the staging app reports a new window redirected to production mobius_you once and drops it`() {
+        val opener = workspacePage()
+        val transport = opener.WebViewTransport()
+        val blocked = mutableListOf<String>()
+        NewWindows(blocked::add).open(opener, Message.obtain(Handler(Looper.getMainLooper())).apply { obj = transport })
+        shadowOf(Looper.getMainLooper()).idle()
+        val window = assertNotNull(transport.webView)
+        inStaging {
+            window.webViewClient.onReceivedError(window, formPost("https://www.mobius.you/"), null)
+            window.webViewClient.doUpdateVisitedHistory(window, "https://www.mobius.you/", false)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("https://www.mobius.you/"), blocked)
+        assertTrue(shadowOf(window).wasDestroyCalled())
+        assertEquals("https://example.mobius.you/chat", shadowOf(opener).lastLoadedUrl)
+        assertNull(app.nextStartedActivity)
+    }
+
+    @Test
     fun `a new window for another app opens that app`() {
         openNewWindowLink(workspacePage(), "mailto:hi@mobius.you", notBlocked)
         assertEquals("mailto:hi@mobius.you", app.nextStartedActivity?.dataString)

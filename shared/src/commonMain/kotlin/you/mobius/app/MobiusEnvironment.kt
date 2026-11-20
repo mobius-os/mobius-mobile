@@ -15,7 +15,7 @@ class MobiusEnvironment private constructor(
     val authScheme: String,
     val clientId: String = "mobius-mobile",
     /** Hosts the web view never loads: another environment's mobius.you, see [webViewMayLoad]. */
-    private val offLimitsHosts: Set<String> = emptySet(),
+    internal val offLimitsHosts: Set<String> = emptySet(),
 ) {
     /** Where the authorize and delete-account pages send the browser back to. */
     val authRedirectUri: String get() = "$authScheme://auth/callback"
