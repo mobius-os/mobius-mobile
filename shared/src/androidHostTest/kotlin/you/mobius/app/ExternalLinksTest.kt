@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Message
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -122,6 +123,76 @@ class ExternalLinksTest {
         }
         assertEquals(listOf("https://www.mobius.you/"), blocked)
         assertEquals("https://example.mobius.you/chat", shadowOf(view).lastLoadedUrl)
+        assertNull(app.nextStartedActivity)
+    }
+
+    /** A form's POST, which WebView gives to shouldInterceptRequest and not shouldOverrideUrlLoading. */
+    private fun formPost(url: String, mainFrame: Boolean = true) = object : WebResourceRequest {
+        override fun getUrl(): Uri = Uri.parse(url)
+
+        override fun isForMainFrame() = mainFrame
+
+        override fun isRedirect() = false
+
+        override fun hasGesture() = true
+
+        override fun getMethod() = "POST"
+
+        override fun getRequestHeaders() = emptyMap<String, String>()
+    }
+
+    private fun <T> inStaging(block: () -> T): T {
+        MobiusEnvironment.current = MobiusEnvironment.Staging
+        try {
+            return block()
+        } finally {
+            MobiusEnvironment.current = MobiusEnvironment.Production
+        }
+    }
+
+    private fun workspaceClient(onBlockedPage: (String) -> Unit) = CookieFlushingClient(onRendererGone = {
+    }, onPageStarted = {}, onPageFinished = {}, onBlockedPage = onBlockedPage)
+
+    @Test
+    fun `the staging app answers a form posted to production mobius_you with no content and says why`() {
+        val view = workspacePage()
+        val blocked = mutableListOf<String>()
+        val response =
+            inStaging {
+                workspaceClient(blocked::add).shouldInterceptRequest(view, formPost("https://www.mobius.you/"))
+            }
+        assertEquals(204, assertNotNull(response).statusCode)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("https://www.mobius.you/"), blocked)
+        assertEquals("https://example.mobius.you/chat", shadowOf(view).lastLoadedUrl)
+    }
+
+    @Test
+    fun `a form posted elsewhere or by the production app loads as usual`() {
+        val view = workspacePage()
+        val client = workspaceClient(notBlocked)
+        assertNull(client.shouldInterceptRequest(view, formPost("https://www.mobius.you/")))
+        inStaging {
+            assertNull(client.shouldInterceptRequest(view, formPost("https://example.mobius.you/apps")))
+            assertNull(client.shouldInterceptRequest(view, formPost("https://www.mobius.you/", mainFrame = false)))
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun `the staging app reports a form posted to production mobius_you in a new window and opens nothing`() {
+        val opener = workspacePage()
+        val transport = opener.WebViewTransport()
+        val blocked = mutableListOf<String>()
+        NewWindows(blocked::add).open(opener, Message.obtain(Handler(Looper.getMainLooper())).apply { obj = transport })
+        shadowOf(Looper.getMainLooper()).idle()
+        val window = assertNotNull(transport.webView)
+        val response =
+            inStaging { window.webViewClient.shouldInterceptRequest(window, formPost("https://www.mobius.you/")) }
+        assertEquals(204, assertNotNull(response).statusCode)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("https://www.mobius.you/"), blocked)
+        assertEquals("https://example.mobius.you/chat", shadowOf(opener).lastLoadedUrl)
         assertNull(app.nextStartedActivity)
     }
 

@@ -14,6 +14,7 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebChromeClient.FileChooserParams
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -463,15 +464,15 @@ private class WorkspaceChromeClient(
 /**
  * Keeps navigation inside the web view, except links for other apps (such as `intent://`, which
  * WebView can't load) and pages it mustn't load ([MobiusEnvironment.webViewMayLoad], reported to
- * [onBlockedPage]), saves cookies once each page has loaded, and reports when a page starts
- * loading and when the page's renderer was killed or crashed instead of letting it take the app
- * down with it.
+ * [onBlockedPage]; a form posted there too, see [blockedPageResponse]), saves cookies once each
+ * page has loaded, and reports when a page starts loading and when the page's renderer was killed
+ * or crashed instead of letting it take the app down with it.
  *
  * Lint's MissingOnRenderProcessGone flags Kotlin's superclass call to the WebViewClient constructor
  * even though onRenderProcessGone is implemented here, hence the suppression.
  */
 @SuppressLint("MissingOnRenderProcessGone")
-private class CookieFlushingClient(
+internal class CookieFlushingClient(
     private val onRendererGone: (WebView) -> Unit,
     private val onPageStarted: () -> Unit,
     private val onPageFinished: (String) -> Unit,
@@ -487,6 +488,10 @@ private class CookieFlushingClient(
         }
         return request.isForMainFrame && openExternally(view.context, url)
     }
+
+    // A form's POST skips shouldOverrideUrlLoading.
+    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+        blockedPageResponse(request, onBlockedPage)
 
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
         onRendererGone(view)

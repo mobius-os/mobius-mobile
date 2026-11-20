@@ -75,6 +75,12 @@ kotlin {
             implementation(libs.roborazzi.compose)
             implementation(libs.compose.uiTestJunit4)
         }
+        // Tests on a device or emulator (connectedAndroidDeviceTest), for what only a real WebView does.
+        getByName("androidDeviceTest").dependencies {
+            implementation(libs.junit)
+            implementation(libs.androidx.test.runner)
+            implementation(libs.androidx.test.ext.junit)
+        }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.test)

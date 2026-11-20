@@ -9,8 +9,10 @@ import android.os.Looper
 import android.os.Message
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import java.io.ByteArrayInputStream
 import java.net.URISyntaxException
 
 /**
@@ -114,11 +116,27 @@ internal fun openNewWindowLink(view: WebView, url: String, onBlockedPage: (Strin
 }
 
 /**
+ * Keeps a web view off a page [MobiusEnvironment.webViewMayLoad] rules out, from
+ * `shouldInterceptRequest`, where shouldOverrideUrlLoading can't: Android doesn't call that for a
+ * POST, such as a form's, but every request passes here (on a background thread). The page's own
+ * request is answered with no content (204), which ends the navigation, so the web view stays on
+ * its page; the page goes to [onBlocked] on the main thread. Anything else is null, loaded as
+ * usual: allowed pages, and requests that aren't for the main frame (a frame, a page's fetch).
+ */
+internal fun blockedPageResponse(request: WebResourceRequest, onBlocked: (String) -> Unit): WebResourceResponse? {
+    val url = request.url.toString()
+    if (!request.isForMainFrame || MobiusEnvironment.current.webViewMayLoad(url)) return null
+    Handler(Looper.getMainLooper()).post { onBlocked(url) }
+    return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+}
+
+/**
  * Opens links to a new window with [openNewWindowLink]. WebView only tells the web view it opens
  * the window in where the window goes, so a hidden web view takes each window, passes on the
  * first address it loads, and is destroyed. A window that loads nothing (`window.open()`) is
  * destroyed when the next one opens, on [close], or when its renderer is gone: left unhandled,
- * that ends the whole app.
+ * that ends the whole app. A form posted to a new window skips shouldOverrideUrlLoading, so a
+ * page it mustn't open is kept out by [blockedPageResponse].
  */
 internal class NewWindows(private val onBlockedPage: (String) -> Unit) {
     private var pending: WebView? = null
@@ -137,6 +155,15 @@ internal class NewWindows(private val onBlockedPage: (String) -> Unit) {
                 }
                 return true
             }
+
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                blockedPageResponse(request) { url ->
+                    if (pending === view) {
+                        pending = null
+                        onBlockedPage(url)
+                        view.destroy()
+                    }
+                }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 if (pending === view) pending = null
