@@ -131,7 +131,12 @@ actual fun PlatformWebView(
     val sharedFolders = remember(folderAccess, store) { SharedFolders(folderAccess, store, Dispatchers.IO) }
     val scope = rememberCoroutineScope()
     val newWindows = remember { NewWindows { currentOnBlockedPage(it) } }
-    LaunchedEffect(Unit) { keepOffLimitsHostsOffTheNetwork() }
+    // The staging app loads nothing before production is kept off the network, and nothing at all
+    // on a WebView that can't keep it off (see webViewNetwork).
+    var network by remember { mutableStateOf(webViewNetwork()) }
+    if (network == WebViewNetwork.Pending) {
+        LaunchedEffect(Unit) { keepOffLimitsHostsOffTheNetwork { network = WebViewNetwork.Ready } }
+    }
 
     // Foreground tracking, while the app is on screen. LocationService does background tracking.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -204,6 +209,12 @@ actual fun PlatformWebView(
     BackHandler {
         val view = webView
         if (view != null && view.canGoBackWithinSite()) view.goBack() else activity?.moveTaskToBack(true)
+    }
+
+    when (network) {
+        WebViewNetwork.Pending -> return Box(modifier)
+        WebViewNetwork.Unsupported -> return UpdateWebViewScreen(modifier)
+        WebViewNetwork.Ready -> Unit
     }
 
     Box(Modifier.fillMaxSize()) {

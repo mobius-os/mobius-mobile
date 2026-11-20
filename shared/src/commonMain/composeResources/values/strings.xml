@@ -44,6 +44,9 @@
     <string name="blocked_page_message">%1$s is production Möbius, which the staging app doesn't open, so a test build never signs in to a real account. Use the Möbius app for production.</string>
     <string name="blocked_page_ok">OK</string>
     <string name="blocked_page_open_in_browser">Open in browser</string>
+    <!-- The staging app, in place of the workspace on a WebView that can't keep it off production -->
+    <string name="update_webview_title">Update Android System WebView</string>
+    <string name="update_webview_message">Möbius Staging opens workspaces only where it can keep them away from production Möbius, so a test build never signs in to a real account. This version of Android System WebView can't do that. Update it (or Chrome, on Android 9 and earlier) from Google Play, then open the app again.</string>
     <!-- Shown once the account is deleted -->
     <string name="account_deleted_title">Your account was deleted</string>
     <string name="account_deleted_body">Your Möbius account and its data are gone, and this phone is signed out.</string>

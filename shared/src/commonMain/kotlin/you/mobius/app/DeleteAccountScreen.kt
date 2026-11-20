@@ -106,13 +106,13 @@ internal fun DeleteAccountScreen(
 }
 
 @Composable
-private fun Title(text: String) {
+internal fun Title(text: String) {
     Text(text, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(16.dp))
 }
 
 @Composable
-private fun Paragraph(text: String) {
+internal fun Paragraph(text: String) {
     Text(text, color = DimText, fontSize = 16.sp, lineHeight = 24.sp, modifier = Modifier.padding(bottom = 12.dp))
 }
 

@@ -6,7 +6,6 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.webkit.ProxyController
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
@@ -16,6 +15,7 @@ import kotlin.concurrent.thread
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.junit.After
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,19 +36,19 @@ class BlockedFormPostTest {
     @Before
     fun staging() {
         MobiusEnvironment.current = MobiusEnvironment.Staging
+        // As the app: no page before production is kept off the network, none on a WebView that can't.
+        assumeTrue(webViewNetwork() != WebViewNetwork.Unsupported)
         val ready = CountDownLatch(1)
         instrumentation.runOnMainSync { keepOffLimitsHostsOffTheNetwork { ready.countDown() } }
         assertTrue(ready.await(TIMEOUT, SECONDS))
     }
 
+    // The proxy override stays for the rest of the process, as it does in the app.
     @After
     fun production() {
-        instrumentation.runOnMainSync { view.destroy() }
+        if (::view.isInitialized) instrumentation.runOnMainSync { view.destroy() }
         redirector?.close()
         MobiusEnvironment.current = MobiusEnvironment.Production
-        val cleared = CountDownLatch(1)
-        runCatching { ProxyController.getInstance().clearProxyOverride(Runnable::run) { cleared.countDown() } }
-            .onSuccess { cleared.await(TIMEOUT, SECONDS) }
     }
 
     @Test

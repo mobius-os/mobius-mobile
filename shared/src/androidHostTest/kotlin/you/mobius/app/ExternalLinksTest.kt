@@ -206,6 +206,25 @@ class ExternalLinksTest {
     }
 
     @Test
+    fun `the production app's web views load at once`() {
+        assertEquals(WebViewNetwork.Ready, webViewNetwork())
+        var ready = false
+        keepOffLimitsHostsOffTheNetwork { ready = true }
+        assertTrue(ready)
+    }
+
+    // Robolectric's WebView supports no proxy override, as an old Android System WebView.
+    @Test
+    fun `the staging app loads nothing on a WebView that can't keep production off the network`() {
+        var ready = false
+        inStaging {
+            assertEquals(WebViewNetwork.Unsupported, webViewNetwork())
+            keepOffLimitsHostsOffTheNetwork { ready = true }
+        }
+        assertFalse(ready)
+    }
+
+    @Test
     fun `the staging app goes back from production mobius_you that got into its history and says why`() {
         val view = workspacePage()
         shadowOf(view).setCanGoBack(true)
