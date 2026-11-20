@@ -38,11 +38,15 @@ internal enum class NewWindowLink {
 
     /** No http(s) address (`about:blank`, `blob:`, …): in the web view it would replace the page with one Back can't leave. */
     Ignored,
+
+    /** A page this build mustn't open ([MobiusEnvironment.webViewMayLoad]): not opened, and the app says why. */
+    Blocked,
 }
 
 /** Where a new-window link to [url] opens from the page at [current]. Links for other apps are handled before. */
 internal fun newWindowLink(url: String, current: String?): NewWindowLink = when {
     !isHttpUrl(url) -> NewWindowLink.Ignored
+    !MobiusEnvironment.current.webViewMayLoad(url) -> NewWindowLink.Blocked
     current == null || isSameSite(url, current) -> NewWindowLink.WebView
     else -> NewWindowLink.Browser
 }

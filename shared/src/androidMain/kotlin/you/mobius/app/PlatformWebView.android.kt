@@ -86,6 +86,7 @@ actual fun PlatformWebView(
     onWorkspaceLoaded: () -> Unit,
     onSignOut: () -> Unit,
     onPageColor: (Color?) -> Unit,
+    onBlockedPage: (url: String) -> Unit,
     modifier: Modifier,
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
@@ -96,6 +97,7 @@ actual fun PlatformWebView(
     var startPage by remember(firstPage) { mutableStateOf(firstPage) }
     val currentOnSignOut by rememberUpdatedState(onSignOut)
     val currentOnWorkspaceLoaded by rememberUpdatedState(onWorkspaceLoaded)
+    val currentOnBlockedPage by rememberUpdatedState(onBlockedPage)
     val activity = LocalActivity.current
     val origin = originOf(url)
 
@@ -124,7 +126,7 @@ actual fun PlatformWebView(
     val store = rememberKeyValueStore()
     val sharedFolders = remember(folderAccess, store) { SharedFolders(folderAccess, store, Dispatchers.IO) }
     val scope = rememberCoroutineScope()
-    val newWindows = remember { NewWindows() }
+    val newWindows = remember { NewWindows { currentOnBlockedPage(it) } }
 
     // Foreground tracking, while the app is on screen. LocationService does background tracking.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -232,6 +234,7 @@ actual fun PlatformWebView(
                                 pageColor = null
                             },
                             onPageFinished = { if (originOf(it) == origin) currentOnWorkspaceLoaded() },
+                            onBlockedPage = { currentOnBlockedPage(it) },
                         )
                         webChromeClient =
                             WorkspaceChromeClient(origin, fileChooser::show, requestMicrophone, newWindows)
@@ -459,9 +462,10 @@ private class WorkspaceChromeClient(
 
 /**
  * Keeps navigation inside the web view, except links for other apps (such as `intent://`, which
- * WebView can't load), saves cookies once each page has loaded, and reports when
- * a page starts loading and when the page's renderer was killed or crashed instead of letting it
- * take the app down with it.
+ * WebView can't load) and pages it mustn't load ([MobiusEnvironment.webViewMayLoad], reported to
+ * [onBlockedPage]), saves cookies once each page has loaded, and reports when a page starts
+ * loading and when the page's renderer was killed or crashed instead of letting it take the app
+ * down with it.
  *
  * Lint's MissingOnRenderProcessGone flags Kotlin's superclass call to the WebViewClient constructor
  * even though onRenderProcessGone is implemented here, hence the suppression.
@@ -471,11 +475,18 @@ private class CookieFlushingClient(
     private val onRendererGone: (WebView) -> Unit,
     private val onPageStarted: () -> Unit,
     private val onPageFinished: (String) -> Unit,
+    private val onBlockedPage: (String) -> Unit,
 ) : WebViewClient() {
     override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) = onPageStarted()
 
-    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-        request.isForMainFrame && openExternally(view.context, request.url.toString())
+    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+        val url = request.url.toString()
+        if (!MobiusEnvironment.current.webViewMayLoad(url)) {
+            if (request.isForMainFrame) onBlockedPage(url)
+            return true
+        }
+        return request.isForMainFrame && openExternally(view.context, url)
+    }
 
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
         onRendererGone(view)

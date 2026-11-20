@@ -88,12 +88,14 @@ class ExternalLinksTest {
         }
     }
 
+    private val notBlocked: (String) -> Unit = { error("blocked $it") }
+
     private fun workspacePage() = WebView(context).apply { loadUrl("https://example.mobius.you/chat") }
 
     @Test
     fun `a new window of the same site opens in the web view`() {
         val view = workspacePage()
-        openNewWindowLink(view, "https://example.mobius.you/apps")
+        openNewWindowLink(view, "https://example.mobius.you/apps", notBlocked)
         assertEquals("https://example.mobius.you/apps", shadowOf(view).lastLoadedUrl)
         assertNull(app.nextStartedActivity)
     }
@@ -101,7 +103,7 @@ class ExternalLinksTest {
     @Test
     fun `a new window of another site opens in the browser`() {
         val view = workspacePage()
-        openNewWindowLink(view, "https://docs.example.com/")
+        openNewWindowLink(view, "https://docs.example.com/", notBlocked)
         assertEquals("https://example.mobius.you/chat", shadowOf(view).lastLoadedUrl)
         val started = assertNotNull(app.nextStartedActivity)
         assertEquals("https://docs.example.com/", started.dataString)
@@ -109,15 +111,30 @@ class ExternalLinksTest {
     }
 
     @Test
+    fun `the staging app reports a new window to production mobius_you as blocked and opens nothing`() {
+        val view = workspacePage()
+        val blocked = mutableListOf<String>()
+        MobiusEnvironment.current = MobiusEnvironment.Staging
+        try {
+            openNewWindowLink(view, "https://www.mobius.you/", blocked::add)
+        } finally {
+            MobiusEnvironment.current = MobiusEnvironment.Production
+        }
+        assertEquals(listOf("https://www.mobius.you/"), blocked)
+        assertEquals("https://example.mobius.you/chat", shadowOf(view).lastLoadedUrl)
+        assertNull(app.nextStartedActivity)
+    }
+
+    @Test
     fun `a new window for another app opens that app`() {
-        openNewWindowLink(workspacePage(), "mailto:hi@mobius.you")
+        openNewWindowLink(workspacePage(), "mailto:hi@mobius.you", notBlocked)
         assertEquals("mailto:hi@mobius.you", app.nextStartedActivity?.dataString)
     }
 
     @Test
     fun `a new window without a web address opens nothing`() {
         val view = workspacePage()
-        openNewWindowLink(view, "about:blank")
+        openNewWindowLink(view, "about:blank", notBlocked)
         assertEquals("https://example.mobius.you/chat", shadowOf(view).lastLoadedUrl)
         assertNull(app.nextStartedActivity)
     }
@@ -126,7 +143,7 @@ class ExternalLinksTest {
     fun `an empty new window whose renderer is gone is dropped without ending the app`() {
         val opener = workspacePage()
         val transport = opener.WebViewTransport()
-        val newWindows = NewWindows()
+        val newWindows = NewWindows(notBlocked)
         newWindows.open(opener, Message.obtain(Handler(Looper.getMainLooper())).apply { obj = transport })
         val window = assertNotNull(transport.webView)
         val gone = object : RenderProcessGoneDetail() {

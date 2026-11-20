@@ -89,6 +89,7 @@ actual fun PlatformWebView(
     onWorkspaceLoaded: () -> Unit,
     onSignOut: () -> Unit,
     onPageColor: (Color?) -> Unit,
+    onBlockedPage: (url: String) -> Unit,
     modifier: Modifier,
 ) {
     var webView by remember { mutableStateOf<WKWebView?>(null) }
@@ -97,12 +98,18 @@ actual fun PlatformWebView(
         remember(url) { originOf(url)?.let { PageColorReporter(it) { color -> pageColor = color } } }
     val currentOnSignOut by rememberUpdatedState(onSignOut)
     val currentOnWorkspaceLoaded by rememberUpdatedState(onWorkspaceLoaded)
+    val currentOnBlockedPage by rememberUpdatedState(onBlockedPage)
     // The web view holds its navigation delegate weakly, and a download its delegate.
     val downloads = remember { Downloads() }
     val workspaceLoads = remember(url) {
-        WorkspaceLoads(originOf(url), firstPage.url, downloads) { currentOnWorkspaceLoaded() }
+        WorkspaceLoads(
+            originOf(url),
+            firstPage.url,
+            downloads,
+            onBlockedPage = { currentOnBlockedPage(it) },
+        ) { currentOnWorkspaceLoaded() }
     }
-    val workspaceUi = remember(url) { WorkspaceUi(originOf(url)) }
+    val workspaceUi = remember(url) { WorkspaceUi(originOf(url)) { currentOnBlockedPage(it) } }
     // Gesture recognizers hold their target and delegate weakly too.
     val edgeSwipeBack = remember { EdgeSwipeBack() }
     val nativeBridge = remember(url) { originOf(url)?.let { NativeBridge(it) { currentOnSignOut() } } }
@@ -179,6 +186,7 @@ private class WorkspaceLoads(
     private val origin: String?,
     private val firstUrl: String,
     private val downloads: Downloads,
+    private val onBlockedPage: (String) -> Unit,
     private val onLoaded: () -> Unit,
 ) : NSObject(),
     WKNavigationDelegateProtocol {
@@ -201,7 +209,13 @@ private class WorkspaceLoads(
         decisionHandler(WKNavigationActionPolicy.WKNavigationActionPolicyCancel)
         // As on Android, only the page itself (or a link to a new window) opens another app, not a frame in it.
         val frame = decidePolicyForNavigationAction.targetFrame
-        if (handling is LinkHandling.Outside && (frame == null || frame.mainFrame)) openOutside(handling.url)
+        if (frame == null || frame.mainFrame) {
+            when (handling) {
+                is LinkHandling.Outside -> openOutside(handling.url)
+                is LinkHandling.Blocked -> onBlockedPage(handling.url)
+                else -> Unit
+            }
+        }
     }
 
     override fun webView(
@@ -248,7 +262,7 @@ private class WorkspaceLoads(
  * app's microphone permission. The camera keeps WebKit's prompt, and other sites, such as the
  * sign-in pages, and frames get neither.
  */
-private class WorkspaceUi(private val origin: String?) :
+private class WorkspaceUi(private val origin: String?, private val onBlockedPage: (String) -> Unit) :
     NSObject(),
     WKUIDelegateProtocol {
     override fun webView(
@@ -263,6 +277,7 @@ private class WorkspaceUi(private val origin: String?) :
             NewWindowLink.WebView -> webView.loadRequest(request)
             NewWindowLink.Browser -> openOutside(url)
             NewWindowLink.Ignored -> Unit
+            NewWindowLink.Blocked -> onBlockedPage(url)
         }
         // No second web view: the page gets null back from window.open.
         return null

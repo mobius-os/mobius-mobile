@@ -1,5 +1,7 @@
 package you.mobius.app
 
+import io.ktor.http.Url
+
 /**
  * The mobius.you the app talks to: [Production], or [Staging] in the staging build of the app, which
  * has its own app ID so both can be installed. The app sets [current] at launch, before [App] runs.
@@ -12,9 +14,30 @@ class MobiusEnvironment private constructor(
     /** The scheme of [authRedirectUri], registered for this build of the app only. */
     val authScheme: String,
     val clientId: String = "mobius-mobile",
+    /** Hosts the web view never loads: another environment's mobius.you, see [webViewMayLoad]. */
+    private val offLimitsHosts: Set<String> = emptySet(),
 ) {
     /** Where the authorize and delete-account pages send the browser back to. */
     val authRedirectUri: String get() = "$authScheme://auth/callback"
+
+    /** The hosts of this mobius.you: its account API and its website. */
+    private val hosts: Set<String> get() = setOfNotNull(hostOf(baseUrl), hostOf(website))
+
+    /**
+     * Whether the app's web view may load [url]; the web view stays on its page instead and the
+     * app says why ([BlockedPageDialog]). The staging app keeps out of production mobius.you, so a
+     * link or redirect there (from a workspace or staging.mobius.you) never signs it in to a real
+     * account. The production app has no such limit.
+     */
+    fun webViewMayLoad(url: String): Boolean {
+        if (!isHttpUrl(url)) return true
+        // Ktor's parser rather than hostOf, which gives up on user info (`https://a:b@host/`). A
+        // trailing dot names the same host. With hosts to keep out of, an address it can't
+        // parse is kept out too, rather than risk being one of them.
+        val host = runCatching { Url(url).host }.getOrNull()?.lowercase()?.trimEnd('.')
+            ?: return offLimitsHosts.isEmpty()
+        return host !in offLimitsHosts
+    }
 
     companion object {
         // www: the bare domain 301s to it, and a redirected POST can come back as a GET.
@@ -23,6 +46,7 @@ class MobiusEnvironment private constructor(
             "https://staging.mobius.you",
             "https://staging.mobius.you",
             "you.mobius.app.staging",
+            offLimitsHosts = Production.hosts,
         )
 
         var current: MobiusEnvironment = Production

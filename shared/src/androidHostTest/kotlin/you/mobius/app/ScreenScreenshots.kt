@@ -28,6 +28,11 @@ class ScreenScreenshots {
     @Test
     fun accountDeleted() = capture("account_deleted") { DeleteAccount(DeleteAccountStep.Deleted) }
 
+    @Test
+    fun blockedPage() = capture("blocked_page") {
+        BlockedPageDialog("https://www.mobius.you/", onDismiss = {})
+    }
+
     @Composable
     private fun DeleteAccount(step: DeleteAccountStep) =
         DeleteAccountScreen(step, onContinue = {}, onCancel = {}, onDone = {})

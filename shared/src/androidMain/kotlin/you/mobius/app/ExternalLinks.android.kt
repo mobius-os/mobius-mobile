@@ -94,9 +94,10 @@ private fun tryStart(context: Context, intent: Intent): Boolean = try {
 
 /**
  * Opens a link to a new window (`target="_blank"`, `window.open`) from the page in [view]: a link
- * for another app in that app ([openExternally]), anything else where [newWindowLink] says.
+ * for another app in that app ([openExternally]), anything else where [newWindowLink] says; a
+ * page this build mustn't open goes to [onBlockedPage].
  */
-internal fun openNewWindowLink(view: WebView, url: String) {
+internal fun openNewWindowLink(view: WebView, url: String, onBlockedPage: (String) -> Unit) {
     if (openExternally(view.context, url)) return
     when (newWindowLink(url, view.url)) {
         NewWindowLink.WebView -> view.loadUrl(url)
@@ -107,6 +108,8 @@ internal fun openNewWindowLink(view: WebView, url: String) {
         )
 
         NewWindowLink.Ignored -> Unit
+
+        NewWindowLink.Blocked -> onBlockedPage(url)
     }
 }
 
@@ -117,7 +120,7 @@ internal fun openNewWindowLink(view: WebView, url: String) {
  * destroyed when the next one opens, on [close], or when its renderer is gone: left unhandled,
  * that ends the whole app.
  */
-internal class NewWindows {
+internal class NewWindows(private val onBlockedPage: (String) -> Unit) {
     private var pending: WebView? = null
 
     /** Opens the window [resultMsg] asks for, from the page in [opener]. */
@@ -128,7 +131,7 @@ internal class NewWindows {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (pending === view && request.isForMainFrame) {
                     pending = null
-                    openNewWindowLink(opener, request.url.toString())
+                    openNewWindowLink(opener, request.url.toString(), onBlockedPage)
                     // Not from inside its own callback.
                     Handler(Looper.getMainLooper()).post { view.destroy() }
                 }
