@@ -29,7 +29,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class BlockedFormPostTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val blocked = LinkedBlockingQueue<String>()
+    private val blocked = LinkedBlockingQueue<BlockedPage>()
     private lateinit var view: WebView
     private var redirector: Redirector? = null
 
@@ -58,16 +58,34 @@ class BlockedFormPostTest {
     fun aFormPostedToProductionInANewWindowOpensNothing() = assertBlocked(WORKSPACE, PRODUCTION, target = "_blank")
 
     @Test
-    fun aFormRedirectedToProductionWith307KeepsTheWebViewOnItsPage() = assertRedirectBlocked(307, target = "_self")
+    fun aFormRedirectedToProductionWith307ShowsOnlyAnErrorPage() = assertRedirectStranded(307)
 
     @Test
-    fun aFormRedirectedToProductionWith308KeepsTheWebViewOnItsPage() = assertRedirectBlocked(308, target = "_self")
+    fun aFormRedirectedToProductionWith308ShowsOnlyAnErrorPage() = assertRedirectStranded(308)
 
     @Test
     fun aFormRedirectedToProductionWith307InANewWindowOpensNothing() = assertRedirectBlocked(307, target = "_blank")
 
     @Test
     fun aFormRedirectedToProductionWith308InANewWindowOpensNothing() = assertRedirectBlocked(308, target = "_blank")
+
+    /**
+     * A form posted by its page's script, on an allowed site of its own whose form endpoint answers
+     * [status] to production: the web view only gets as far as its own error page, never loading
+     * production from the network. Without a tap, WebView won't go back to a page that left by
+     * itself (Chromium's history manipulation intervention), so it's reported as stranded, for
+     * the app to leave the workspace.
+     */
+    private fun assertRedirectStranded(status: Int) {
+        val site = Redirector(status).also { redirector = it }
+        openPage("${site.origin}/chat", "${site.origin}/post", target = "_self")
+        assertEquals(BlockedPage(PRODUCTION, stranded = true), blocked.poll(TIMEOUT, SECONDS))
+        SystemClock.sleep(SETTLE_MILLIS)
+        val text = LinkedBlockingQueue<String>()
+        instrumentation.runOnMainSync { view.evaluateJavascript("document.body.innerText") { text.add(it) } }
+        val page = text.poll(TIMEOUT, SECONDS)
+        assertTrue("ERR_PROXY_CONNECTION_FAILED" in page, "not the web view's error page: $page")
+    }
 
     /** An allowed site of its own whose form endpoint answers [status] to production. */
     private fun assertRedirectBlocked(status: Int, target: String) {
@@ -81,17 +99,17 @@ class BlockedFormPostTest {
      */
     private fun assertBlocked(page: String, action: String, target: String) {
         openPage(page, action, target)
-        assertEquals(PRODUCTION, blocked.poll(TIMEOUT, SECONDS))
+        assertEquals(PRODUCTION, blocked.poll(TIMEOUT, SECONDS)?.url)
         // Time for a navigation that wasn't stopped to commit, or for going back from one.
         SystemClock.sleep(SETTLE_MILLIS)
         var url: String? = null
         instrumentation.runOnMainSync { url = view.url }
         assertEquals(page, url)
-        assertTrue(blocked.all { it == PRODUCTION }, "only production is reported: $blocked")
+        assertTrue(blocked.all { it.url == PRODUCTION }, "only production is reported: $blocked")
     }
 
     private fun openPage(page: String, action: String, target: String) = instrumentation.runOnMainSync {
-        val newWindows = NewWindows { blocked.add(it) }
+        val newWindows = NewWindows { blocked.add(BlockedPage(it)) }
         view = WebView(instrumentation.targetContext).apply {
             settings.javaScriptEnabled = true
             settings.javaScriptCanOpenWindowsAutomatically = true
@@ -100,7 +118,7 @@ class BlockedFormPostTest {
                 onRendererGone = {},
                 onPageStarted = {},
                 onPageFinished = {},
-                onBlockedPage = { blocked.add(it.url) },
+                onBlockedPage = { blocked.add(it) },
             )
             // As WorkspaceChromeClient, which also wants a tap; this page posts on its own.
             webChromeClient = object : WebChromeClient() {
@@ -124,7 +142,8 @@ class BlockedFormPostTest {
                   }
                 </script>
             """.trimIndent()
-            loadDataWithBaseURL(page, html, "text/html", "utf-8", null)
+            // With [page] as its history entry too: WebView 157 reports a null one as about:blank.
+            loadDataWithBaseURL(page, html, "text/html", "utf-8", page)
         }
     }
 
