@@ -12,6 +12,18 @@ class ExternalLinksTest {
     }
 
     @Test
+    fun theStagingAppBlocksProductionMobiusYou() {
+        MobiusEnvironment.current = MobiusEnvironment.Staging
+        try {
+            assertEquals(LinkHandling.Blocked("https://www.mobius.you/"), linkHandling("https://www.mobius.you/"))
+            assertEquals(LinkHandling.InWebView, linkHandling("https://staging.mobius.you/"))
+        } finally {
+            MobiusEnvironment.current = MobiusEnvironment.Production
+        }
+        assertEquals(LinkHandling.InWebView, linkHandling("https://www.mobius.you/"))
+    }
+
+    @Test
     fun otherAppLinksOpenOutside() {
         assertEquals(LinkHandling.Outside("mailto:hi@mobius.you"), linkHandling("mailto:hi@mobius.you"))
         assertEquals(LinkHandling.Outside("tel:+38761000000"), linkHandling("tel:+38761000000"))

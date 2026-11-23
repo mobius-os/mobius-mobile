@@ -15,6 +15,9 @@ internal sealed interface LinkHandling {
 
     /** Opened by iOS in the app for its scheme (Mail, Phone, Safari, …), outside the web view. */
     data class Outside(val url: String) : LinkHandling
+
+    /** A page this build mustn't open ([MobiusEnvironment.webViewMayLoad]): not loaded, and the app says why. */
+    data class Blocked(val url: String) : LinkHandling
 }
 
 private const val FALLBACK_URL = "S.browser_fallback_url="
@@ -23,11 +26,15 @@ private const val FALLBACK_URL = "S.browser_fallback_url="
  * How [url] is opened, as on Android ([webSchemes] in the web view, anything else in another app).
  * An `intent://` link is Android's way to open another app (the workspace uses one to install a
  * mini app from a real browser); iOS has no app for it, so its fallback web address opens in
- * Safari instead, or, without one, the link is dropped.
+ * Safari instead, or, without one, the link is dropped. A page the web view mustn't load
+ * ([MobiusEnvironment.webViewMayLoad]) is [LinkHandling.Blocked].
  */
 internal fun linkHandling(url: String): LinkHandling = when (val scheme = schemeOf(url)) {
-    null, in webSchemes -> LinkHandling.InWebView
+    null, in webSchemes ->
+        if (MobiusEnvironment.current.webViewMayLoad(url)) LinkHandling.InWebView else LinkHandling.Blocked(url)
+
     "intent" -> intentFallback(url)?.let(LinkHandling::Outside) ?: LinkHandling.Drop
+
     else -> LinkHandling.Outside(url)
 }
 

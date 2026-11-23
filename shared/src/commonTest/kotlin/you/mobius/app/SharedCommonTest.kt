@@ -156,4 +156,43 @@ class SharedCommonTest {
         assertEquals(NewWindowLink.Ignored, newWindowLink("about:blank", page))
         assertEquals(NewWindowLink.Ignored, newWindowLink("blob:https://example.mobius.you/1234", page))
     }
+
+    @Test
+    fun stagingWebViewKeepsOutOfProductionMobiusYou() {
+        val staging = MobiusEnvironment.Staging
+        assertFalse(staging.webViewMayLoad("https://mobius.you/"))
+        assertFalse(staging.webViewMayLoad("https://www.mobius.you/app/v1/web-session/consume"))
+        assertFalse(staging.webViewMayLoad("http://WWW.Mobius.You./"))
+        assertFalse(staging.webViewMayLoad("https://mobius.you:443/"))
+        assertFalse(staging.webViewMayLoad("https://someone:secret@www.mobius.you/"))
+
+        assertTrue(staging.webViewMayLoad("https://staging.mobius.you/"))
+        assertTrue(staging.webViewMayLoad("https://example.mobius.you/apps"))
+        assertTrue(staging.webViewMayLoad("https://mobius.you.example.com/"))
+        assertTrue(staging.webViewMayLoad("https://docs.example.com/?next=https://mobius.you/"))
+        assertTrue(staging.webViewMayLoad("about:blank"))
+    }
+
+    @Test
+    fun productionWebViewMayStillOpenStaging() {
+        val production = MobiusEnvironment.Production
+        assertTrue(production.webViewMayLoad("https://staging.mobius.you/"))
+        assertTrue(production.webViewMayLoad("https://www.mobius.you/"))
+        assertTrue(production.webViewMayLoad("https://mobius.you/"))
+    }
+
+    @Test
+    fun stagingNewWindowToProductionIsBlockedEvenFromTheSameSite() {
+        MobiusEnvironment.current = MobiusEnvironment.Staging
+        try {
+            assertEquals(NewWindowLink.Blocked, newWindowLink("https://www.mobius.you/", "https://www.mobius.you/x"))
+            assertEquals(NewWindowLink.Blocked, newWindowLink("https://mobius.you/", "https://example.mobius.you/chat"))
+            assertEquals(
+                NewWindowLink.WebView,
+                newWindowLink("https://example.mobius.you/apps", "https://example.mobius.you/chat"),
+            )
+        } finally {
+            MobiusEnvironment.current = MobiusEnvironment.Production
+        }
+    }
 }

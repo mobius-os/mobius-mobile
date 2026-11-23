@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,23 +28,58 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
+import org.jetbrains.compose.resources.stringResource
+import you.mobius.app.resources.Res
+import you.mobius.app.resources.blocked_page_message
+import you.mobius.app.resources.blocked_page_ok
+import you.mobius.app.resources.blocked_page_open_in_browser
+import you.mobius.app.resources.blocked_page_title
 
 /** Shows [url], a workspace page, starting on [firstPage] (see [Account.webSessionPage]). */
 @Composable
 fun WebContainer(url: String, firstPage: FirstPage, onWorkspaceLoaded: () -> Unit, onSignOut: () -> Unit) {
     // Behind the system bars, so they take the page's color (its theme-color) rather than black.
     var pageColor by remember { mutableStateOf<Color?>(null) }
+    var blockedPage by remember { mutableStateOf<String?>(null) }
     PlatformWebView(
         url = url,
         firstPage = firstPage,
         onWorkspaceLoaded = onWorkspaceLoaded,
         onSignOut = onSignOut,
         onPageColor = { pageColor = it },
+        onBlockedPage = { blockedPage = it },
         modifier = Modifier
             .fillMaxSize()
             .background(pageColor ?: Color.Black)
             .windowInsetsPadding(webViewInsets),
+    )
+    blockedPage?.let { BlockedPageDialog(it, onDismiss = { blockedPage = null }) }
+}
+
+/**
+ * Says that the web view didn't open [url], a page this build of the app mustn't load
+ * ([MobiusEnvironment.webViewMayLoad]: production mobius.you in the staging app), and why. The
+ * person can still open it in the browser, outside the app.
+ */
+@Composable
+internal fun BlockedPageDialog(url: String, onDismiss: () -> Unit) {
+    val uriHandler = LocalUriHandler.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(Res.string.blocked_page_title)) },
+        text = { Text(stringResource(Res.string.blocked_page_message, hostOf(url) ?: url)) },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.blocked_page_ok)) } },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    onDismiss()
+                    // No app or browser to take it: there's nothing more to do than close.
+                    runCatching { uriHandler.openUri(url) }
+                },
+            ) { Text(stringResource(Res.string.blocked_page_open_in_browser)) }
+        },
     )
 }
 
@@ -51,6 +89,8 @@ fun WebContainer(url: String, firstPage: FirstPage, onWorkspaceLoaded: () -> Uni
  * web view loads [firstPage], which may be a sign-in step on another site that ends on [url].
  * [onWorkspaceLoaded] runs each time a page of [url]'s site has loaded. [onPageColor] gets the
  * page's `theme-color` (see [parseCssColor]) whenever it changes, or null when it has none.
+ * [onBlockedPage] gets a page the web view stayed off ([MobiusEnvironment.webViewMayLoad]) when it
+ * would have replaced the page or opened a new window; in a frame, it's just not loaded.
  */
 @Composable
 expect fun PlatformWebView(
@@ -59,6 +99,7 @@ expect fun PlatformWebView(
     onWorkspaceLoaded: () -> Unit,
     onSignOut: () -> Unit,
     onPageColor: (Color?) -> Unit,
+    onBlockedPage: (url: String) -> Unit,
     modifier: Modifier,
 )
 

@@ -1,6 +1,9 @@
 package you.mobius.app
 
+import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +30,14 @@ class ScreenScreenshots {
 
     @Test
     fun accountDeleted() = capture("account_deleted") { DeleteAccount(DeleteAccountStep.Deleted) }
+
+    @Test
+    fun blockedPage() = capture("blocked_page") {
+        BlockedPageDialog("https://www.mobius.you/", onDismiss = {})
+    }
+
+    @Test
+    fun updateWebView() = capture("update_webview") { UpdateWebViewScreen(Modifier.background(Color.Black)) }
 
     @Composable
     private fun DeleteAccount(step: DeleteAccountStep) =

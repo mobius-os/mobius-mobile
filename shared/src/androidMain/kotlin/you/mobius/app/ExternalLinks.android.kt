@@ -8,9 +8,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Message
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import java.io.ByteArrayInputStream
 import java.net.URISyntaxException
 
 /**
@@ -94,9 +97,10 @@ private fun tryStart(context: Context, intent: Intent): Boolean = try {
 
 /**
  * Opens a link to a new window (`target="_blank"`, `window.open`) from the page in [view]: a link
- * for another app in that app ([openExternally]), anything else where [newWindowLink] says.
+ * for another app in that app ([openExternally]), anything else where [newWindowLink] says; a
+ * page this build mustn't open goes to [onBlockedPage].
  */
-internal fun openNewWindowLink(view: WebView, url: String) {
+internal fun openNewWindowLink(view: WebView, url: String, onBlockedPage: (String) -> Unit) {
     if (openExternally(view.context, url)) return
     when (newWindowLink(url, view.url)) {
         NewWindowLink.WebView -> view.loadUrl(url)
@@ -107,7 +111,24 @@ internal fun openNewWindowLink(view: WebView, url: String) {
         )
 
         NewWindowLink.Ignored -> Unit
+
+        NewWindowLink.Blocked -> onBlockedPage(url)
     }
+}
+
+/**
+ * Keeps a web view off a page [MobiusEnvironment.webViewMayLoad] rules out, from
+ * `shouldInterceptRequest`, where shouldOverrideUrlLoading can't: Android doesn't call that for a
+ * POST, such as a form's, but every request passes here (on a background thread). The page's own
+ * request is answered with no content (204), which ends the navigation, so the web view stays on
+ * its page; the page goes to [onBlocked] on the main thread. Anything else is null, loaded as
+ * usual: allowed pages, and requests that aren't for the main frame (a frame, a page's fetch).
+ */
+internal fun blockedPageResponse(request: WebResourceRequest, onBlocked: (String) -> Unit): WebResourceResponse? {
+    val url = request.url.toString()
+    if (!request.isForMainFrame || MobiusEnvironment.current.webViewMayLoad(url)) return null
+    Handler(Looper.getMainLooper()).post { onBlocked(url) }
+    return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 }
 
 /**
@@ -115,9 +136,11 @@ internal fun openNewWindowLink(view: WebView, url: String) {
  * the window in where the window goes, so a hidden web view takes each window, passes on the
  * first address it loads, and is destroyed. A window that loads nothing (`window.open()`) is
  * destroyed when the next one opens, on [close], or when its renderer is gone: left unhandled,
- * that ends the whole app.
+ * that ends the whole app. A form posted to a new window skips shouldOverrideUrlLoading, so a
+ * page it mustn't open is kept out by [blockedPageResponse], or, redirected there, by
+ * [keepOffLimitsHostsOffTheNetwork].
  */
-internal class NewWindows {
+internal class NewWindows(private val onBlockedPage: (String) -> Unit) {
     private var pending: WebView? = null
 
     /** Opens the window [resultMsg] asks for, from the page in [opener]. */
@@ -128,11 +151,25 @@ internal class NewWindows {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (pending === view && request.isForMainFrame) {
                     pending = null
-                    openNewWindowLink(opener, request.url.toString())
+                    openNewWindowLink(opener, request.url.toString(), onBlockedPage)
                     // Not from inside its own callback.
                     Handler(Looper.getMainLooper()).post { view.destroy() }
                 }
                 return true
+            }
+
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                blockedPageResponse(request) { blocked(view, it) }
+
+            // A form's POST redirected there, see keepOffLimitsHostsOffTheNetwork.
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                if (url != null && offLimitsPageLoaded(url)) Handler(Looper.getMainLooper()).post { blocked(view, url) }
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError?) {
+                val url = request.url.toString()
+                if (!request.isForMainFrame || !offLimitsPageLoaded(url)) return
+                Handler(Looper.getMainLooper()).post { blocked(view, url) }
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -144,6 +181,14 @@ internal class NewWindows {
         pending = window
         (resultMsg.obj as WebView.WebViewTransport).webView = window
         resultMsg.sendToTarget()
+    }
+
+    /** [window] went to [url], a page it mustn't open: reported once, and the window is dropped. */
+    private fun blocked(window: WebView, url: String) {
+        if (pending !== window) return
+        pending = null
+        onBlockedPage(url)
+        window.destroy()
     }
 
     fun close() {

@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Message
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -88,12 +89,14 @@ class ExternalLinksTest {
         }
     }
 
+    private val notBlocked: (String) -> Unit = { error("blocked $it") }
+
     private fun workspacePage() = WebView(context).apply { loadUrl("https://example.mobius.you/chat") }
 
     @Test
     fun `a new window of the same site opens in the web view`() {
         val view = workspacePage()
-        openNewWindowLink(view, "https://example.mobius.you/apps")
+        openNewWindowLink(view, "https://example.mobius.you/apps", notBlocked)
         assertEquals("https://example.mobius.you/apps", shadowOf(view).lastLoadedUrl)
         assertNull(app.nextStartedActivity)
     }
@@ -101,7 +104,7 @@ class ExternalLinksTest {
     @Test
     fun `a new window of another site opens in the browser`() {
         val view = workspacePage()
-        openNewWindowLink(view, "https://docs.example.com/")
+        openNewWindowLink(view, "https://docs.example.com/", notBlocked)
         assertEquals("https://example.mobius.you/chat", shadowOf(view).lastLoadedUrl)
         val started = assertNotNull(app.nextStartedActivity)
         assertEquals("https://docs.example.com/", started.dataString)
@@ -109,15 +112,176 @@ class ExternalLinksTest {
     }
 
     @Test
+    fun `the staging app reports a new window to production mobius_you as blocked and opens nothing`() {
+        val view = workspacePage()
+        val blocked = mutableListOf<String>()
+        MobiusEnvironment.current = MobiusEnvironment.Staging
+        try {
+            openNewWindowLink(view, "https://www.mobius.you/", blocked::add)
+        } finally {
+            MobiusEnvironment.current = MobiusEnvironment.Production
+        }
+        assertEquals(listOf("https://www.mobius.you/"), blocked)
+        assertEquals("https://example.mobius.you/chat", shadowOf(view).lastLoadedUrl)
+        assertNull(app.nextStartedActivity)
+    }
+
+    /** A form's POST, which WebView gives to shouldInterceptRequest and not shouldOverrideUrlLoading. */
+    private fun formPost(url: String, mainFrame: Boolean = true) = object : WebResourceRequest {
+        override fun getUrl(): Uri = Uri.parse(url)
+
+        override fun isForMainFrame() = mainFrame
+
+        override fun isRedirect() = false
+
+        override fun hasGesture() = true
+
+        override fun getMethod() = "POST"
+
+        override fun getRequestHeaders() = emptyMap<String, String>()
+    }
+
+    private fun <T> inStaging(block: () -> T): T {
+        MobiusEnvironment.current = MobiusEnvironment.Staging
+        try {
+            return block()
+        } finally {
+            MobiusEnvironment.current = MobiusEnvironment.Production
+        }
+    }
+
+    private fun workspaceClient(onBlockedPage: (String) -> Unit) = CookieFlushingClient(onRendererGone = {
+    }, onPageStarted = {}, onPageFinished = {}, onBlockedPage = onBlockedPage)
+
+    @Test
+    fun `the staging app answers a form posted to production mobius_you with no content and says why`() {
+        val view = workspacePage()
+        val blocked = mutableListOf<String>()
+        val response =
+            inStaging {
+                workspaceClient(blocked::add).shouldInterceptRequest(view, formPost("https://www.mobius.you/"))
+            }
+        assertEquals(204, assertNotNull(response).statusCode)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("https://www.mobius.you/"), blocked)
+        assertEquals("https://example.mobius.you/chat", shadowOf(view).lastLoadedUrl)
+    }
+
+    @Test
+    fun `a form posted elsewhere or by the production app loads as usual`() {
+        val view = workspacePage()
+        val client = workspaceClient(notBlocked)
+        assertNull(client.shouldInterceptRequest(view, formPost("https://www.mobius.you/")))
+        inStaging {
+            assertNull(client.shouldInterceptRequest(view, formPost("https://example.mobius.you/apps")))
+            assertNull(client.shouldInterceptRequest(view, formPost("https://www.mobius.you/", mainFrame = false)))
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun `the staging app reports a form posted to production mobius_you in a new window and opens nothing`() {
+        val opener = workspacePage()
+        val transport = opener.WebViewTransport()
+        val blocked = mutableListOf<String>()
+        NewWindows(blocked::add).open(opener, Message.obtain(Handler(Looper.getMainLooper())).apply { obj = transport })
+        shadowOf(Looper.getMainLooper()).idle()
+        val window = assertNotNull(transport.webView)
+        val response =
+            inStaging { window.webViewClient.shouldInterceptRequest(window, formPost("https://www.mobius.you/")) }
+        assertEquals(204, assertNotNull(response).statusCode)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("https://www.mobius.you/"), blocked)
+        assertEquals("https://example.mobius.you/chat", shadowOf(opener).lastLoadedUrl)
+        assertNull(app.nextStartedActivity)
+    }
+
+    @Test
+    fun `the staging app sends only production mobius_you to a proxy that isn't there`() {
+        assertNull(offLimitsProxyConfig(MobiusEnvironment.Production))
+        val config = assertNotNull(offLimitsProxyConfig(MobiusEnvironment.Staging))
+        assertTrue(config.isReverseBypassEnabled)
+        assertEquals(setOf("mobius.you", "www.mobius.you"), config.bypassRules.toSet())
+        assertEquals(listOf("127.0.0.1:2"), config.proxyRules.map { it.url })
+    }
+
+    @Test
+    fun `the production app's web views load at once`() {
+        assertEquals(WebViewNetwork.Ready, webViewNetwork())
+        var ready = false
+        keepOffLimitsHostsOffTheNetwork { ready = true }
+        assertTrue(ready)
+    }
+
+    // Robolectric's WebView supports no proxy override, as an old Android System WebView.
+    @Test
+    fun `the staging app loads nothing on a WebView that can't keep production off the network`() {
+        var ready = false
+        inStaging {
+            assertEquals(WebViewNetwork.Unsupported, webViewNetwork())
+            keepOffLimitsHostsOffTheNetwork { ready = true }
+        }
+        assertFalse(ready)
+    }
+
+    @Test
+    fun `the staging app goes back from production mobius_you that got into its history and says why`() {
+        val view = workspacePage()
+        shadowOf(view).setCanGoBack(true)
+        val blocked = mutableListOf<String>()
+        val client = workspaceClient(blocked::add)
+        inStaging {
+            client.doUpdateVisitedHistory(view, "https://example.mobius.you/apps", false)
+            client.doUpdateVisitedHistory(view, "https://www.mobius.you/", false)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("https://www.mobius.you/"), blocked)
+        assertEquals(1, shadowOf(view).goBackInvocations)
+    }
+
+    @Test
+    fun `the staging app says why production mobius_you failed to load after a redirect`() {
+        val view = workspacePage()
+        val blocked = mutableListOf<String>()
+        val client = workspaceClient(blocked::add)
+        inStaging {
+            client.onReceivedError(view, formPost("https://www.mobius.you/"), null)
+            client.onReceivedError(view, formPost("https://www.mobius.you/", mainFrame = false), null)
+            client.onReceivedError(view, formPost("https://example.mobius.you/apps"), null)
+        }
+        assertEquals(listOf("https://www.mobius.you/"), blocked)
+        assertEquals(0, shadowOf(view).goBackInvocations)
+    }
+
+    @Test
+    fun `the staging app reports a new window redirected to production mobius_you once and drops it`() {
+        val opener = workspacePage()
+        val transport = opener.WebViewTransport()
+        val blocked = mutableListOf<String>()
+        NewWindows(blocked::add).open(opener, Message.obtain(Handler(Looper.getMainLooper())).apply { obj = transport })
+        shadowOf(Looper.getMainLooper()).idle()
+        val window = assertNotNull(transport.webView)
+        inStaging {
+            window.webViewClient.onReceivedError(window, formPost("https://www.mobius.you/"), null)
+            window.webViewClient.doUpdateVisitedHistory(window, "https://www.mobius.you/", false)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("https://www.mobius.you/"), blocked)
+        assertTrue(shadowOf(window).wasDestroyCalled())
+        assertEquals("https://example.mobius.you/chat", shadowOf(opener).lastLoadedUrl)
+        assertNull(app.nextStartedActivity)
+    }
+
+    @Test
     fun `a new window for another app opens that app`() {
-        openNewWindowLink(workspacePage(), "mailto:hi@mobius.you")
+        openNewWindowLink(workspacePage(), "mailto:hi@mobius.you", notBlocked)
         assertEquals("mailto:hi@mobius.you", app.nextStartedActivity?.dataString)
     }
 
     @Test
     fun `a new window without a web address opens nothing`() {
         val view = workspacePage()
-        openNewWindowLink(view, "about:blank")
+        openNewWindowLink(view, "about:blank", notBlocked)
         assertEquals("https://example.mobius.you/chat", shadowOf(view).lastLoadedUrl)
         assertNull(app.nextStartedActivity)
     }
@@ -126,7 +290,7 @@ class ExternalLinksTest {
     fun `an empty new window whose renderer is gone is dropped without ending the app`() {
         val opener = workspacePage()
         val transport = opener.WebViewTransport()
-        val newWindows = NewWindows()
+        val newWindows = NewWindows(notBlocked)
         newWindows.open(opener, Message.obtain(Handler(Looper.getMainLooper())).apply { obj = transport })
         val window = assertNotNull(transport.webView)
         val gone = object : RenderProcessGoneDetail() {
