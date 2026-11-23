@@ -36,13 +36,34 @@ import you.mobius.app.resources.blocked_page_message
 import you.mobius.app.resources.blocked_page_ok
 import you.mobius.app.resources.blocked_page_open_in_browser
 import you.mobius.app.resources.blocked_page_title
+import you.mobius.app.resources.workspace_refused_no_issuer
+import you.mobius.app.resources.workspace_refused_other_issuer
+import you.mobius.app.resources.workspace_refused_title
+import you.mobius.app.resources.workspace_refused_try_again
+import you.mobius.app.resources.workspace_refused_unreachable
 
-/** Shows [url], a workspace page, starting on [firstPage] (see [Account.webSessionPage]). */
+/**
+ * A page the web view didn't open ([MobiusEnvironment.webViewMayLoad]). [stranded]: the page sent
+ * the web view there by itself (a redirect or a script, not a tap), as a workspace that wants its
+ * user to sign in there does, so there's no workspace to stay on.
+ */
+data class BlockedPage(val url: String, val stranded: Boolean = false)
+
+/**
+ * Shows [url], a workspace page, starting on [firstPage] (see [Account.webSessionPage]). [onLeave]
+ * closes the workspace, for the workspaces: once a blocked page has left it with nothing to show.
+ */
 @Composable
-fun WebContainer(url: String, firstPage: FirstPage, onWorkspaceLoaded: () -> Unit, onSignOut: () -> Unit) {
+fun WebContainer(
+    url: String,
+    firstPage: FirstPage,
+    onWorkspaceLoaded: () -> Unit,
+    onSignOut: () -> Unit,
+    onLeave: () -> Unit,
+) {
     // Behind the system bars, so they take the page's color (its theme-color) rather than black.
     var pageColor by remember { mutableStateOf<Color?>(null) }
-    var blockedPage by remember { mutableStateOf<String?>(null) }
+    var blockedPage by remember { mutableStateOf<BlockedPage?>(null) }
     PlatformWebView(
         url = url,
         firstPage = firstPage,
@@ -55,7 +76,16 @@ fun WebContainer(url: String, firstPage: FirstPage, onWorkspaceLoaded: () -> Uni
             .background(pageColor ?: Color.Black)
             .windowInsetsPadding(webViewInsets),
     )
-    blockedPage?.let { BlockedPageDialog(it, onDismiss = { blockedPage = null }) }
+    blockedPage?.let { blocked ->
+        BlockedPageDialog(
+            blocked.url,
+            onDismiss = {
+                blockedPage = null
+                // Not the workspace's own splash, waiting for a sign-in it won't get, with no way back.
+                if (blocked.stranded) onLeave()
+            },
+        )
+    }
 }
 
 /**
@@ -84,6 +114,37 @@ internal fun BlockedPageDialog(url: String, onDismiss: () -> Unit) {
 }
 
 /**
+ * Says why the app didn't open [workspace] ([WorkspaceChecker]): its Möbius isn't on this app's
+ * mobius.you, or couldn't say. [onTryAgain] asks again, as after an environment switch has finished.
+ */
+@Composable
+internal fun WorkspaceRefusedDialog(
+    workspace: String,
+    refusal: WorkspaceRefusal,
+    onDismiss: () -> Unit,
+    onTryAgain: () -> Unit,
+) {
+    val site = hostOf(workspace) ?: workspace
+    val message = when (refusal) {
+        is WorkspaceRefusal.OtherIssuer ->
+            stringResource(Res.string.workspace_refused_other_issuer, site, hostOf(refusal.issuer) ?: refusal.issuer)
+
+        WorkspaceRefusal.NoIssuer -> stringResource(Res.string.workspace_refused_no_issuer, site)
+
+        WorkspaceRefusal.Unreachable -> stringResource(Res.string.workspace_refused_unreachable, site)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(Res.string.workspace_refused_title)) },
+        text = { Text(message) },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.blocked_page_ok)) } },
+        dismissButton = {
+            TextButton(onClick = onTryAgain) { Text(stringResource(Res.string.workspace_refused_try_again)) }
+        },
+    )
+}
+
+/**
  * Back goes back a page within the workspace; there's no way back from it to the workspaces.
  * [onSignOut] runs when the page calls `MobiusNative.signOut()`. [url]'s site gets the bridge; the
  * web view loads [firstPage], which may be a sign-in step on another site that ends on [url].
@@ -99,7 +160,7 @@ expect fun PlatformWebView(
     onWorkspaceLoaded: () -> Unit,
     onSignOut: () -> Unit,
     onPageColor: (Color?) -> Unit,
-    onBlockedPage: (url: String) -> Unit,
+    onBlockedPage: (BlockedPage) -> Unit,
     modifier: Modifier,
 )
 

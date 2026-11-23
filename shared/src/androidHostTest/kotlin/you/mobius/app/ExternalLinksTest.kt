@@ -126,20 +126,24 @@ class ExternalLinksTest {
         assertNull(app.nextStartedActivity)
     }
 
-    /** A form's POST, which WebView gives to shouldInterceptRequest and not shouldOverrideUrlLoading. */
-    private fun formPost(url: String, mainFrame: Boolean = true) = object : WebResourceRequest {
-        override fun getUrl(): Uri = Uri.parse(url)
+    /**
+     * A form's POST, which WebView gives to shouldInterceptRequest and not shouldOverrideUrlLoading;
+     * as a GET, a navigation for shouldOverrideUrlLoading. [gesture]: the user tapped something.
+     */
+    private fun formPost(url: String, mainFrame: Boolean = true, gesture: Boolean = true, method: String = "POST") =
+        object : WebResourceRequest {
+            override fun getUrl(): Uri = Uri.parse(url)
 
-        override fun isForMainFrame() = mainFrame
+            override fun isForMainFrame() = mainFrame
 
-        override fun isRedirect() = false
+            override fun isRedirect() = false
 
-        override fun hasGesture() = true
+            override fun hasGesture() = gesture
 
-        override fun getMethod() = "POST"
+            override fun getMethod() = method
 
-        override fun getRequestHeaders() = emptyMap<String, String>()
-    }
+            override fun getRequestHeaders() = emptyMap<String, String>()
+        }
 
     private fun <T> inStaging(block: () -> T): T {
         MobiusEnvironment.current = MobiusEnvironment.Staging
@@ -150,27 +154,28 @@ class ExternalLinksTest {
         }
     }
 
-    private fun workspaceClient(onBlockedPage: (String) -> Unit) = CookieFlushingClient(onRendererGone = {
+    private fun workspaceClient(onBlockedPage: (BlockedPage) -> Unit) = CookieFlushingClient(onRendererGone = {
     }, onPageStarted = {}, onPageFinished = {}, onBlockedPage = onBlockedPage)
 
     @Test
     fun `the staging app answers a form posted to production mobius_you with no content and says why`() {
         val view = workspacePage()
-        val blocked = mutableListOf<String>()
+        val blocked = mutableListOf<BlockedPage>()
         val response =
             inStaging {
                 workspaceClient(blocked::add).shouldInterceptRequest(view, formPost("https://www.mobius.you/"))
             }
         assertEquals(204, assertNotNull(response).statusCode)
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(listOf("https://www.mobius.you/"), blocked)
+        // Sent by the user: the workspace is still there to stay on.
+        assertEquals(listOf(BlockedPage("https://www.mobius.you/")), blocked)
         assertEquals("https://example.mobius.you/chat", shadowOf(view).lastLoadedUrl)
     }
 
     @Test
     fun `a form posted elsewhere or by the production app loads as usual`() {
         val view = workspacePage()
-        val client = workspaceClient(notBlocked)
+        val client = workspaceClient { error("blocked ${it.url}") }
         assertNull(client.shouldInterceptRequest(view, formPost("https://www.mobius.you/")))
         inStaging {
             assertNull(client.shouldInterceptRequest(view, formPost("https://example.mobius.you/apps")))
@@ -225,31 +230,74 @@ class ExternalLinksTest {
     }
 
     @Test
+    fun `production mobius_you the workspace goes to by itself leaves nothing to stay on, a tapped link does`() {
+        val view = workspacePage()
+        val blocked = mutableListOf<BlockedPage>()
+        val client = workspaceClient(blocked::add)
+        inStaging {
+            // A workspace that wants its user to sign in there: a script or redirect, no tap.
+            assertTrue(
+                client.shouldOverrideUrlLoading(
+                    view,
+                    formPost("https://www.mobius.you/", gesture = false, method = "GET"),
+                ),
+            )
+            assertTrue(
+                client.shouldOverrideUrlLoading(view, formPost("https://www.mobius.you/account", method = "GET")),
+            )
+            assertNull(
+                client.shouldInterceptRequest(view, formPost("https://example.mobius.you/apps", gesture = false)),
+            )
+            client.shouldInterceptRequest(view, formPost("https://www.mobius.you/login", gesture = false))
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(
+            listOf(
+                BlockedPage("https://www.mobius.you/", stranded = true),
+                BlockedPage("https://www.mobius.you/account"),
+                BlockedPage("https://www.mobius.you/login", stranded = true),
+            ),
+            blocked,
+        )
+    }
+
+    @Test
+    fun `production mobius_you in the history with no page before it leaves nothing to stay on`() {
+        val view = workspacePage()
+        val blocked = mutableListOf<BlockedPage>()
+        inStaging { workspaceClient(blocked::add).doUpdateVisitedHistory(view, "https://www.mobius.you/", false) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(BlockedPage("https://www.mobius.you/", stranded = true)), blocked)
+        assertEquals(0, shadowOf(view).goBackInvocations)
+    }
+
+    @Test
     fun `the staging app goes back from production mobius_you that got into its history and says why`() {
         val view = workspacePage()
         shadowOf(view).setCanGoBack(true)
-        val blocked = mutableListOf<String>()
+        val blocked = mutableListOf<BlockedPage>()
         val client = workspaceClient(blocked::add)
         inStaging {
             client.doUpdateVisitedHistory(view, "https://example.mobius.you/apps", false)
             client.doUpdateVisitedHistory(view, "https://www.mobius.you/", false)
         }
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(listOf("https://www.mobius.you/"), blocked)
+        assertEquals(listOf(BlockedPage("https://www.mobius.you/")), blocked)
         assertEquals(1, shadowOf(view).goBackInvocations)
     }
 
     @Test
     fun `the staging app says why production mobius_you failed to load after a redirect`() {
         val view = workspacePage()
-        val blocked = mutableListOf<String>()
+        val blocked = mutableListOf<BlockedPage>()
         val client = workspaceClient(blocked::add)
         inStaging {
             client.onReceivedError(view, formPost("https://www.mobius.you/"), null)
             client.onReceivedError(view, formPost("https://www.mobius.you/", mainFrame = false), null)
             client.onReceivedError(view, formPost("https://example.mobius.you/apps"), null)
         }
-        assertEquals(listOf("https://www.mobius.you/"), blocked)
+        // No page to go back to: only the error page is left.
+        assertEquals(listOf(BlockedPage("https://www.mobius.you/", stranded = true)), blocked)
         assertEquals(0, shadowOf(view).goBackInvocations)
     }
 
