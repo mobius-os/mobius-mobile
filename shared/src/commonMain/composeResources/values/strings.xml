@@ -31,6 +31,8 @@
     <string name="status_starting">Starting</string>
     <string name="status_stopped">Stopped</string>
     <string name="status_failed">Failed</string>
+    <!-- A workspace whose Möbius is switched to another mobius.you, such as production in the staging app -->
+    <string name="status_other_environment">Other environment</string>
 
     <!-- Delete account screen, opened from the account menu before the delete-account page on mobius.you -->
     <string name="delete_account_title">Delete your Möbius account?</string>
@@ -44,6 +46,12 @@
     <string name="blocked_page_message">%1$s is production Möbius, which the staging app doesn't open, so a test build never signs in to a real account. Use the Möbius app for production.</string>
     <string name="blocked_page_ok">OK</string>
     <string name="blocked_page_open_in_browser">Open in browser</string>
+    <!-- When the staging app won't open a workspace whose Möbius isn't on staging (%1$s is the workspace's site, %2$s the mobius.you it signs in with, e.g. www.mobius.you) -->
+    <string name="workspace_refused_title">Not opened in Möbius Staging</string>
+    <string name="workspace_refused_other_issuer">%1$s signs in with %2$s, not staging Möbius, so the staging app doesn't open it and a test build never signs in to a real account. Switch it to Staging in its Settings → Möbius account → Environment, or use the Möbius app.</string>
+    <string name="workspace_refused_no_issuer">%1$s isn't signed in to staging Möbius yet, so the staging app doesn't open it. If its environment was just switched, try again in a minute.</string>
+    <string name="workspace_refused_unreachable">Couldn't reach %1$s to check that it's on staging Möbius, so the staging app didn't open it. It may be restarting: try again in a minute.</string>
+    <string name="workspace_refused_try_again">Try again</string>
     <!-- The staging app, in place of the workspace on a WebView that can't keep it off production -->
     <string name="update_webview_title">Update Android System WebView</string>
     <string name="update_webview_message">Möbius Staging opens workspaces only where it can keep them away from production Möbius, so a test build never signs in to a real account. This version of Android System WebView can't do that. Update it (or Chrome, on Android 9 and earlier) from Google Play, then open the app again.</string>

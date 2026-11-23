@@ -90,7 +90,7 @@ actual fun PlatformWebView(
     onWorkspaceLoaded: () -> Unit,
     onSignOut: () -> Unit,
     onPageColor: (Color?) -> Unit,
-    onBlockedPage: (url: String) -> Unit,
+    onBlockedPage: (BlockedPage) -> Unit,
     modifier: Modifier,
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
@@ -130,7 +130,8 @@ actual fun PlatformWebView(
     val store = rememberKeyValueStore()
     val sharedFolders = remember(folderAccess, store) { SharedFolders(folderAccess, store, Dispatchers.IO) }
     val scope = rememberCoroutineScope()
-    val newWindows = remember { NewWindows { currentOnBlockedPage(it) } }
+    // A new window leaves the page where it is.
+    val newWindows = remember { NewWindows { currentOnBlockedPage(BlockedPage(it)) } }
     // The staging app loads nothing before production is kept off the network, and nothing at all
     // on a WebView that can't keep it off (see webViewNetwork).
     var network by remember { mutableStateOf(webViewNetwork()) }
@@ -479,8 +480,9 @@ private class WorkspaceChromeClient(
 /**
  * Keeps navigation inside the web view, except links for other apps (such as `intent://`, which
  * WebView can't load) and pages it mustn't load ([MobiusEnvironment.webViewMayLoad], reported to
- * [onBlockedPage]; a form posted there too, see [blockedPageResponse], and one redirected there,
- * see [keepOffLimitsHostsOffTheNetwork]), saves cookies once each page has loaded, and reports
+ * [onBlockedPage], stranded unless a tap went there or there's a page to go back to; a form
+ * posted there too, see [blockedPageResponse], and one redirected there, see
+ * [keepOffLimitsHostsOffTheNetwork]), saves cookies once each page has loaded, and reports
  * when a page starts loading and when the page's renderer was killed or crashed instead of letting
  * it take the app down with it.
  *
@@ -492,14 +494,14 @@ internal class CookieFlushingClient(
     private val onRendererGone: (WebView) -> Unit,
     private val onPageStarted: () -> Unit,
     private val onPageFinished: (String) -> Unit,
-    private val onBlockedPage: (String) -> Unit,
+    private val onBlockedPage: (BlockedPage) -> Unit,
 ) : WebViewClient() {
     override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) = onPageStarted()
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
         val url = request.url.toString()
         if (!MobiusEnvironment.current.webViewMayLoad(url)) {
-            if (request.isForMainFrame) onBlockedPage(url)
+            if (request.isForMainFrame) onBlockedPage(BlockedPage(url, stranded = !request.hasGesture()))
             return true
         }
         return request.isForMainFrame && openExternally(view.context, url)
@@ -507,20 +509,22 @@ internal class CookieFlushingClient(
 
     // A form's POST skips shouldOverrideUrlLoading.
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-        blockedPageResponse(request, onBlockedPage)
+        blockedPageResponse(request) { onBlockedPage(BlockedPage(it, stranded = !request.hasGesture())) }
 
     // A page that got past both, such as a form's POST redirected to production (an error page once
     // keepOffLimitsHostsOffTheNetwork has failed it): say why, and go back to the page it left.
     override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
         if (url == null || !offLimitsPageLoaded(url)) return
-        onBlockedPage(url)
+        onBlockedPage(BlockedPage(url, stranded = !view.canGoBack()))
         // Not from inside its own callback.
         Handler(Looper.getMainLooper()).post { if (view.canGoBack()) view.goBack() }
     }
 
     override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError?) {
         val url = request.url.toString()
-        if (request.isForMainFrame && offLimitsPageLoaded(url)) onBlockedPage(url)
+        if (request.isForMainFrame && offLimitsPageLoaded(url)) {
+            onBlockedPage(BlockedPage(url, stranded = !view.canGoBack()))
+        }
     }
 
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {

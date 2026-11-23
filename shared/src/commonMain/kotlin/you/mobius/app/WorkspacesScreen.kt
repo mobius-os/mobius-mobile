@@ -70,6 +70,7 @@ import you.mobius.app.resources.start_headline
 import you.mobius.app.resources.start_headline_highlight
 import you.mobius.app.resources.start_tagline
 import you.mobius.app.resources.status_failed
+import you.mobius.app.resources.status_other_environment
 import you.mobius.app.resources.status_starting
 import you.mobius.app.resources.status_stopped
 import you.mobius.app.resources.try_again
@@ -256,8 +257,11 @@ private fun StatusBadge(status: String) {
 
             "failed" -> stringResource(Res.string.status_failed)
 
+            // Its Möbius is switched to the other mobius.you (production, for the staging app).
+            "other_environment" -> stringResource(Res.string.status_other_environment)
+
             // A status this version doesn't know yet, in the server's words.
-            else -> status.replaceFirstChar { it.uppercase() }
+            else -> status.replace('_', ' ').replaceFirstChar { it.uppercase() }
         },
         color = color,
         fontSize = 12.sp,

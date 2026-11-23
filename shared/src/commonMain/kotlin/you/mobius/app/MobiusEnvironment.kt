@@ -16,6 +16,11 @@ class MobiusEnvironment private constructor(
     val clientId: String = "mobius-mobile",
     /** Hosts the web view never loads: another environment's mobius.you, see [webViewMayLoad]. */
     internal val offLimitsHosts: Set<String> = emptySet(),
+    /**
+     * The only `issuer` a workspace's `/api/health` may report for the app to open it: the mobius.you
+     * the workspace's Möbius signs in with. Null: the app opens any workspace without asking.
+     */
+    val requiredIssuer: String? = null,
 ) {
     /** Where the authorize and delete-account pages send the browser back to. */
     val authRedirectUri: String get() = "$authScheme://auth/callback"
@@ -47,6 +52,9 @@ class MobiusEnvironment private constructor(
             "https://staging.mobius.you",
             "you.mobius.app.staging",
             offLimitsHosts = Production.hosts,
+            // A developer's Möbius switches between production and staging; the staging app keeps out
+            // of it while it's on production, as it keeps out of production mobius.you.
+            requiredIssuer = "https://staging.mobius.you",
         )
 
         var current: MobiusEnvironment = Production

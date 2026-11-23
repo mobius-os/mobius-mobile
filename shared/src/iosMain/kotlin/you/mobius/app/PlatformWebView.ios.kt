@@ -56,6 +56,8 @@ import platform.WebKit.WKNavigationActionPolicy
 import platform.WebKit.WKNavigationDelegateProtocol
 import platform.WebKit.WKNavigationResponse
 import platform.WebKit.WKNavigationResponsePolicy
+import platform.WebKit.WKNavigationTypeFormSubmitted
+import platform.WebKit.WKNavigationTypeLinkActivated
 import platform.WebKit.WKPermissionDecision
 import platform.WebKit.WKScriptMessage
 import platform.WebKit.WKScriptMessageHandlerProtocol
@@ -89,7 +91,7 @@ actual fun PlatformWebView(
     onWorkspaceLoaded: () -> Unit,
     onSignOut: () -> Unit,
     onPageColor: (Color?) -> Unit,
-    onBlockedPage: (url: String) -> Unit,
+    onBlockedPage: (BlockedPage) -> Unit,
     modifier: Modifier,
 ) {
     var webView by remember { mutableStateOf<WKWebView?>(null) }
@@ -109,7 +111,8 @@ actual fun PlatformWebView(
             onBlockedPage = { currentOnBlockedPage(it) },
         ) { currentOnWorkspaceLoaded() }
     }
-    val workspaceUi = remember(url) { WorkspaceUi(originOf(url)) { currentOnBlockedPage(it) } }
+    // A new window leaves the page where it is.
+    val workspaceUi = remember(url) { WorkspaceUi(originOf(url)) { currentOnBlockedPage(BlockedPage(it)) } }
     // Gesture recognizers hold their target and delegate weakly too.
     val edgeSwipeBack = remember { EdgeSwipeBack() }
     val nativeBridge = remember(url) { originOf(url)?.let { NativeBridge(it) { currentOnSignOut() } } }
@@ -186,7 +189,7 @@ private class WorkspaceLoads(
     private val origin: String?,
     private val firstUrl: String,
     private val downloads: Downloads,
-    private val onBlockedPage: (String) -> Unit,
+    private val onBlockedPage: (BlockedPage) -> Unit,
     private val onLoaded: () -> Unit,
 ) : NSObject(),
     WKNavigationDelegateProtocol {
@@ -212,7 +215,12 @@ private class WorkspaceLoads(
         if (frame == null || frame.mainFrame) {
             when (handling) {
                 is LinkHandling.Outside -> openOutside(handling.url)
-                is LinkHandling.Blocked -> onBlockedPage(handling.url)
+
+                // Not a tap on a link or a form: the page (or a redirect) went there by itself.
+                is LinkHandling.Blocked -> onBlockedPage(
+                    BlockedPage(handling.url, stranded = !decidePolicyForNavigationAction.byUser()),
+                )
+
                 else -> Unit
             }
         }
@@ -250,6 +258,10 @@ private class WorkspaceLoads(
         webView.loadRequest(NSURLRequest(uRL = address))
     }
 }
+
+/** Whether the user started this navigation, with a tap on a link or by sending a form. */
+private fun WKNavigationAction.byUser(): Boolean = navigationType == WKNavigationTypeLinkActivated ||
+    navigationType == WKNavigationTypeFormSubmitted
 
 /**
  * Opens links to a new window (`target="_blank"`, `window.open`), which WKWebView ignores without

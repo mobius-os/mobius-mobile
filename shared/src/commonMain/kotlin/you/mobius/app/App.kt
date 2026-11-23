@@ -60,6 +60,11 @@ fun App() {
             Account(service, tokenStore, store, localData = localData)
         }
         val accountState by account.state.collectAsState()
+        // The staging app opens only a Möbius on staging; the production app opens any without asking.
+        val workspaceChecker =
+            remember(fake) { if (fake) WorkspaceChecker(MobiusEnvironment.Production) else WorkspaceChecker() }
+        // A workspace the check didn't let open, and why; shown over the workspaces.
+        var refused by remember { mutableStateOf<Pair<String, WorkspaceRefusal>?>(null) }
         val scope = rememberCoroutineScope()
         var signingIn by remember { mutableStateOf(false) }
         var signInError by remember { mutableStateOf<AccountError?>(null) }
@@ -147,17 +152,28 @@ fun App() {
 
             else -> key(url, startUrl) {
                 val page = startUrl ?: url
+                // Whether the web view may open the workspace at all, see WorkspaceChecker.
+                var checked by remember { mutableStateOf(!workspaceChecker.needed) }
                 // Null while the web view is being signed in to mobius.you, so the workspace doesn't ask again.
                 var firstPage by remember {
                     mutableStateOf(if (account.needsWebSession(url)) null else FirstPage(page))
                 }
                 LaunchedEffect(Unit) {
+                    if (!checked) {
+                        val refusal = workspaceChecker.check(url)
+                        if (refusal != null) {
+                            refused = url to refusal
+                            openWorkspace(null, null)
+                            return@LaunchedEffect
+                        }
+                        checked = true
+                    }
                     if (firstPage != null) return@LaunchedEffect
                     val first = account.webSessionPage(url, page)
                     // Null when the token was rejected: back to the start screen, which says why.
                     if (first != null) firstPage = first else openWorkspace(null, null)
                 }
-                when (val first = firstPage) {
+                when (val first = firstPage.takeIf { checked }) {
                     null -> Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = Accent)
                     }
@@ -172,9 +188,22 @@ fun App() {
                             openWorkspace(null, null)
                             scope.launch { account.signOut() }
                         },
+                        onLeave = { openWorkspace(null, null) },
                     )
                 }
             }
+        }
+
+        refused?.let { (workspace, refusal) ->
+            WorkspaceRefusedDialog(
+                workspace = workspace,
+                refusal = refusal,
+                onDismiss = { refused = null },
+                onTryAgain = {
+                    refused = null
+                    openWorkspace(workspace, null)
+                },
+            )
         }
 
         FakeAuthDialog(fakeAuthSheet)
