@@ -100,7 +100,7 @@ class BlockedFormPostTest {
                 onRendererGone = {},
                 onPageStarted = {},
                 onPageFinished = {},
-                onBlockedPage = { blocked.add(it) },
+                onBlockedPage = { blocked.add(it.url) },
             )
             // As WorkspaceChromeClient, which also wants a tap; this page posts on its own.
             webChromeClient = object : WebChromeClient() {
