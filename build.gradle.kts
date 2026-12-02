@@ -54,6 +54,7 @@ val verifyStoreListing by tasks.registering {
         "android/en-US/short_description.txt" to 80,
         "android/en-US/full_description.txt" to 4000,
         "android/en-US/changelogs/1.txt" to 500,
+        "android/en-US/video.txt" to 255,
         "ios/en-US/name.txt" to 30,
         "ios/en-US/subtitle.txt" to 30,
         "ios/en-US/description.txt" to 4000,
