@@ -1,1 +1,1 @@
-Deleting your account now always finishes removing the app's saved data from your phone, even if you sign out while it's under way. A workspace whose Möbius is switched to another environment is now marked "Other environment" in your list of workspaces.
+The app has a new icon. Deleting your account now always finishes removing the app's saved data from your phone, even if you sign out while it's under way. A workspace whose Möbius is switched to another environment is now marked "Other environment" in your list of workspaces.
