@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Orange instead of white, to tell the staging app from the production one. -->
+    <!-- Orange instead of the dark background, to tell the staging app from the production one. -->
     <color name="ic_launcher_background">#FF8A00</color>
 </resources>

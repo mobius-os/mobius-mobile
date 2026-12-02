@@ -148,9 +148,14 @@ tasks.register<Sync>("storeScreenshots") {
         }
     }
     includeEmptyDirs = false
-    // Sync would delete the hand-written listing text, so only the image folders are its own.
+    // Sync would delete the hand-written listing text and the Play icon, so only the screenshots
+    // and the feature graphic are its own.
     preserve {
         include("**")
-        exclude("metadata/android/en-US/images/**", "screenshots/**")
+        exclude(
+            "metadata/android/en-US/images/phoneScreenshots/**",
+            "metadata/android/en-US/images/featureGraphic.png",
+            "screenshots/**",
+        )
     }
 }
