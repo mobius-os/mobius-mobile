@@ -91,4 +91,9 @@
     <string name="folder_original_kept">The copy is at the new place, but “%1$s” couldn't be removed, so both are there now.</string>
     <!-- The name of a shared folder whose real name the phone doesn't say -->
     <string name="folder_unnamed">Folder</string>
+    <!-- The screen that picks which widget a home-screen widget shows (spike) -->
+    <string name="widget_picker_title">Choose a widget</string>
+    <string name="widget_picker_empty">You haven't made any widgets yet. Ask for one in a workspace chat, then add it here.</string>
+    <string name="widget_picker_sizes">Sizes: %1$s</string>
+    <string name="widget_picker_cancel">Cancel</string>
 </resources>

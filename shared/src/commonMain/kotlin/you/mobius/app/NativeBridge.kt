@@ -15,6 +15,13 @@ internal const val STOP_LOCATION = "stopLocation"
 /** The `signOut` message: the page signed out, so the app signs out too and shows its start screen. */
 internal const val SIGN_OUT = "signOut"
 
+/** Home-screen widget messages (spike, Android only): see `MobiusNative.widgets` in [bridgeScript]. */
+internal const val SAVE_WIDGET = "saveWidget"
+internal const val LIST_WIDGETS = "listWidgets"
+internal const val REMOVE_WIDGET = "removeWidget"
+internal const val PIN_WIDGET = "pinWidget"
+internal val WIDGET_MESSAGES = setOf(SAVE_WIDGET, LIST_WIDGETS, REMOVE_WIDGET, PIN_WIDGET)
+
 /** The page function [locationDeliveryScript] calls; it's only there while the page listens. */
 private const val DELIVER_LOCATION = "__mobiusDeliverLocation"
 
@@ -64,6 +71,17 @@ private const val DELIVER_LOCATION = "__mobiusDeliverLocation"
  * // Files only; nothing may be at `to` yet.
  * await MobiusNative.copyFolderFile(id, path, to)  // null
  * await MobiusNative.moveFolderFile(id, path, to)  // null
+ *
+ * // Home-screen widgets made at runtime ([widgets] only; spike, Android), in the WIDGET_FORMAT
+ * // format (WidgetSpec). save checks the spec, runs
+ * // its script once and keeps it: { id }, or { error: { code, message } } with code "invalid_spec",
+ * // "script_failed" or "unsupported". Saving an id again changes the widget everywhere it's shown.
+ * // Any placed copy of the Möbius widget can show any saved widget; pin asks the launcher to add one:
+ * // "requested", or "unsupported" (the user adds the Möbius widget and picks it).
+ * await MobiusNative.widgets.save(spec)
+ * await MobiusNative.widgets.list()    // [{ id, title, sizes }]
+ * await MobiusNative.widgets.remove(id) // true if it was there
+ * await MobiusNative.widgets.pin(id)
  * ```
  *
  * The user stopping location in the app (by leaving the workspace) ends tracking too.
@@ -71,7 +89,7 @@ private const val DELIVER_LOCATION = "__mobiusDeliverLocation"
  * [post] is a JS expression for a function that sends a message type, with optional data, to the
  * app and returns a promise of the reply.
  */
-internal fun bridgeScript(origin: String, post: String): String =
+internal fun bridgeScript(origin: String, post: String, widgets: Boolean = false): String =
     """
     (() => {
       if (location.origin !== ${jsString(origin)} || window.MobiusNative) return;
@@ -119,8 +137,19 @@ internal fun bridgeScript(origin: String, post: String): String =
         moveFolderFile: (id, path, to) => post(${jsString(MOVE_FOLDER_FILE)}, {
           id: String(id), path: String(path), to: String(to),
         }),
+        ${if (widgets) WIDGETS_API else ""}
       });
     })();
+    """.trimIndent()
+
+private val WIDGETS_API =
+    """
+    widgets: Object.freeze({
+      save: (spec) => post(${jsString(SAVE_WIDGET)}, { spec: JSON.stringify(spec) }),
+      list: () => post(${jsString(LIST_WIDGETS)}),
+      remove: (id) => post(${jsString(REMOVE_WIDGET)}, { id: String(id) }),
+      pin: (id) => post(${jsString(PIN_WIDGET)}, { id: String(id) }),
+    }),
     """.trimIndent()
 
 /** The reply to [REGISTER_PUSH], as a JS/JSON expression. */

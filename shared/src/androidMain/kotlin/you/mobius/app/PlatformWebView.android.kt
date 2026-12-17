@@ -66,6 +66,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
+import you.mobius.app.widget.handleWidgetMessage
 
 // Android's WebView doesn't keep the focused field above the keyboard on its own, so it shrinks
 // for the keyboard, but straight to the final height rather than following the animation.
@@ -321,6 +322,10 @@ private fun WebView.installNativeBridge(
     ) {
         return
     }
+    // SPIKE: lets chrome://inspect run the bridge in debuggable builds (debug and staging), to try widgets.
+    if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+        WebView.setWebContentsDebuggingEnabled(true)
+    }
     val allowedOrigins = setOf(origin)
     WebViewCompat.addWebMessageListener(this, BRIDGE_NAME, allowedOrigins) { _, message, _, isMainFrame, reply ->
         val request = message.data?.let { runCatching { JSONObject(it) }.getOrNull() }
@@ -370,9 +375,24 @@ private fun WebView.installNativeBridge(
                 )
                 scope.launch { respond(sharedFolders.handle(type, message)) }
             }
+
+            in WIDGET_MESSAGES -> {
+                val appContext = context.applicationContext
+                val data = request.optJSONObject("data")
+                scope.launch {
+                    respond(
+                        handleWidgetMessage(
+                            appContext,
+                            type,
+                            data?.optStringOrNull("id"),
+                            data?.optStringOrNull("spec"),
+                        ),
+                    )
+                }
+            }
         }
     }
-    WebViewCompat.addDocumentStartJavaScript(this, bridgeScript(origin, AndroidPost), allowedOrigins)
+    WebViewCompat.addDocumentStartJavaScript(this, bridgeScript(origin, AndroidPost, widgets = true), allowedOrigins)
 }
 
 /**

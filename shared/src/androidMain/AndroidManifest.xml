@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Widget scripts need Android 8; WidgetScripts checks the version before using them. -->
+    <uses-sdk tools:overrideLibrary="androidx.javascriptengine" />
 
     <!-- Location tracking for the workspace page; see LocationTracking.android.kt. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -35,6 +39,37 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/upload_paths" />
         </provider>
+
+        <!-- The one home-screen widget; each placed copy shows a widget made at runtime (spike). -->
+        <receiver
+            android:name="you.mobius.app.widget.MobiusWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mobius_widget_info" />
+        </receiver>
+        <!-- Picks which widget a placed copy shows (WidgetPickerActivity). In the launcher's task: started
+             in a task of its own, the launcher gets "cancelled" at once and takes the copy away again. -->
+        <activity
+            android:name="you.mobius.app.widget.WidgetPickerActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.NoActionBar">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+        <!-- The system's answer to MobiusNative.widgets.pin: the new copy's id (WidgetPins). -->
+        <receiver
+            android:name="you.mobius.app.widget.WidgetPinnedReceiver"
+            android:exported="false" />
+        <!-- Redraws daily widgets ("refresh": "daily") after midnight (Midnight). -->
+        <receiver
+            android:name="you.mobius.app.widget.WidgetMidnightReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

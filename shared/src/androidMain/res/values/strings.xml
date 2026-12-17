@@ -4,4 +4,12 @@
     <string name="location_notification_text">With %1$s</string>
     <string name="download_started">Downloading %1$s</string>
     <string name="download_unavailable">No app can download this file</string>
+    <!-- Home-screen widgets (spike). Each widget's own texts come from its spec. -->
+    <string name="widget_label">Möbius widget</string>
+    <string name="widget_description">A widget you made in a Möbius workspace</string>
+    <string name="widget_choose">Tap to choose a widget</string>
+    <string name="widget_deleted">This widget was deleted. Tap to choose another.</string>
+    <string name="widget_too_small">%1$s needs a bigger widget. Make it %2$s or larger.</string>
+    <string name="widget_unsupported">This device can\'t run widget scripts. Update Android System WebView.</string>
+    <string name="widget_failed">The widget\'s script failed: %1$s</string>
 </resources>

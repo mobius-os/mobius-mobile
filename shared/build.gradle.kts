@@ -53,6 +53,10 @@ kotlin {
             implementation(libs.androidx.webkit)
             implementation(libs.androidx.browser)
             implementation(libs.ktor.client.android)
+            // Home-screen widgets made at runtime (spike): drawn with Glance, scripts in a JS sandbox.
+            implementation(libs.glance.appwidget)
+            implementation(libs.javascriptengine)
+            implementation(libs.kotlinx.coroutines.guava)
         }
         commonMain.dependencies {
             implementation(libs.compose.runtime)
