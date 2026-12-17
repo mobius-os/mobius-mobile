@@ -110,6 +110,34 @@ sealed interface WidgetNode {
         override val fill: Boolean = false,
     ) : WidgetNode
 
+    /**
+     * [children] drawn on top of each other, all at [align]: `topStart`, `top`, `topEnd`, `start`,
+     * `center`, `end`, `bottomStart`, `bottom` or `bottomEnd`.
+     */
+    @Serializable
+    @SerialName("box")
+    data class Box(
+        val children: List<WidgetNode> = emptyList(),
+        val padding: JsonPrimitive? = null,
+        val align: String = "center",
+        override val fill: Boolean = false,
+    ) : WidgetNode
+
+    /**
+     * The time to ([direction] `down`) or since (`up`) [target], in ms since 1970 or a binding to it,
+     * counting by itself between updates. [align]: `start`, `center` or `end`.
+     */
+    @Serializable
+    @SerialName("timer")
+    data class Timer(
+        val target: JsonPrimitive,
+        val direction: String = "down",
+        val style: String = "title",
+        val color: String? = null,
+        val align: String = "start",
+        override val fill: Boolean = false,
+    ) : WidgetNode
+
     @Serializable
     @SerialName("spacer")
     data class Spacer(val size: JsonPrimitive? = null, override val fill: Boolean = size == null) : WidgetNode

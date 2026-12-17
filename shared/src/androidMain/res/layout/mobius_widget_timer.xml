@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A widget's timer node (MobiusWidget's Timer). The widget sets its time, gravity, size and color;
+     a Chronometer counts by itself, so the widget needs no update every second. -->
+<Chronometer xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/mobius_widget_timer"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:fontFeatureSettings="tnum"
+    android:includeFontPadding="false"
+    android:maxLines="1"
+    android:textStyle="bold" />

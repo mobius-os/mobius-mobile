@@ -3,18 +3,25 @@ package you.mobius.app.widget
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
+import android.util.TypedValue
+import android.view.Gravity
+import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
+import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
@@ -39,6 +46,7 @@ import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
+import androidx.glance.layout.wrapContentHeight
 import androidx.glance.state.GlanceStateDefinition
 import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.text.FontFamily
@@ -49,6 +57,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import you.mobius.app.shared.R
 
@@ -185,6 +194,22 @@ private fun vertical(value: String) = when (value) {
     else -> Alignment.Top
 }
 
+/** A box's `align`: `topStart` … `bottomEnd`, or `center`. */
+private fun boxAlignment(value: String): Alignment {
+    val lower = value.lowercase()
+    val horizontal = when {
+        lower.endsWith("start") -> Alignment.Start
+        lower.endsWith("end") -> Alignment.End
+        else -> Alignment.CenterHorizontally
+    }
+    val vertical = when {
+        lower.startsWith("top") -> Alignment.Top
+        lower.startsWith("bottom") -> Alignment.Bottom
+        else -> Alignment.CenterVertically
+    }
+    return Alignment(horizontal, vertical)
+}
+
 /** A row's or column's children: its own, or its template once for each value of `each`. */
 private fun children(
     children: List<WidgetNode>,
@@ -198,8 +223,8 @@ private fun children(
 }
 
 /** Whether [node] stretches across its column: rows, grids and progress bars do, as do filling nodes. */
-private fun stretches(node: WidgetNode) =
-    node.fill || node is WidgetNode.Row || node is WidgetNode.Grid || node is WidgetNode.Progress
+private fun stretches(node: WidgetNode) = node.fill || node is WidgetNode.Row || node is WidgetNode.Box ||
+    node is WidgetNode.Grid || node is WidgetNode.Progress || node is WidgetNode.Timer
 
 /**
  * Draws [node]. Gaps are padding, not spacers, so they don't count towards Glance's 10 children a
@@ -252,6 +277,22 @@ private fun Node(
             }
         }
 
+        is WidgetNode.Box -> Box(
+            modifier.padding(widgetDp(node.padding).dp),
+            contentAlignment = boxAlignment(node.align),
+        ) {
+            node.children.take(MAX_CHILDREN).forEach { child ->
+                val childModifier = when {
+                    child.fill -> GlanceModifier.fillMaxSize()
+                    stretches(child) -> GlanceModifier.fillMaxWidth()
+                    else -> GlanceModifier
+                }
+                Node(child, scope, colors, childModifier, bounded = child.fill && bounded)
+            }
+        }
+
+        is WidgetNode.Timer -> Timer(node, scope, colors, modifier)
+
         is WidgetNode.Spacer -> Spacer(if (node.size != null) modifier.size(widgetDp(node.size).dp) else modifier)
 
         is WidgetNode.Text -> Text(
@@ -277,16 +318,7 @@ private fun Node(
             Box(
                 modifier.then(background?.let { GlanceModifier.background(it).cornerRadius(radius) } ?: GlanceModifier)
                     .then(clickable)
-                    // Grid cells are small: their labels get the room.
-                    .then(
-                        if (node.style ==
-                            "cell"
-                        ) {
-                            GlanceModifier.padding(2.dp)
-                        } else {
-                            GlanceModifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        },
-                    ),
+                    .then(buttonPadding(node.style)),
                 contentAlignment = Alignment.Center,
             ) {
                 val style = textStyle(if (node.style == "cell") "title" else "body", foreground)
@@ -340,4 +372,36 @@ private fun Node(
             }
         }
     }
+}
+
+/** Grid cells are small: their labels get the room. */
+private fun buttonPadding(style: String) =
+    if (style == "cell") GlanceModifier.padding(2.dp) else GlanceModifier.padding(horizontal = 10.dp, vertical = 6.dp)
+
+/**
+ * A Chronometer, which counts by itself between the widget's updates. Counting down past the target
+ * it shows negative time; the widget's next update (a tap, or its daily refresh) draws the view after.
+ */
+@Composable
+private fun Timer(node: WidgetNode.Timer, scope: WidgetScope, colors: WidgetColors, modifier: GlanceModifier) {
+    val context = LocalContext.current
+    val target = node.target.doubleOrNull ?: scope.number(node.target.content) ?: return
+    val color = colors.resolve(node.color?.let(scope::text)) ?: colors.text
+    val id = R.id.mobius_widget_timer
+    val views = RemoteViews(context.packageName, R.layout.mobius_widget_timer).apply {
+        // The target on the clock Chronometer counts with.
+        setChronometer(id, SystemClock.elapsedRealtime() + (target.toLong() - System.currentTimeMillis()), null, true)
+        setChronometerCountDown(id, node.direction != "up")
+        setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_SP, textStyle(node.style, color).fontSize?.value ?: 17f)
+        setTextColor(id, color.toArgb())
+        val gravity = when (node.align) {
+            "center" -> Gravity.CENTER_HORIZONTAL
+            "end" -> Gravity.END
+            else -> Gravity.START
+        }
+        setInt(id, "setGravity", gravity or Gravity.CENTER_VERTICAL)
+    }
+    // Its own height: left to Glance, the views' container fills the column and pushes later
+    // children out.
+    AndroidRemoteViews(views, modifier.wrapContentHeight())
 }

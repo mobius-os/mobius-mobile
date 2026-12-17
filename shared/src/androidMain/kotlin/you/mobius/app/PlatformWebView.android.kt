@@ -386,6 +386,7 @@ private fun WebView.installNativeBridge(
                             type,
                             data?.optStringOrNull("id"),
                             data?.optStringOrNull("spec"),
+                            data?.optStringOrNull("size"),
                         ),
                     )
                 }

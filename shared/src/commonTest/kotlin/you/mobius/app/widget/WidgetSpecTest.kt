@@ -68,6 +68,26 @@ class WidgetSpecTest {
     }
 
     @Test
+    fun readsBoxesAndTimers() {
+        val spec = parseWidgetSpec(
+            """{"spec":"mobius-widget/1","id":"x","title":"X","layouts":{"small":{"type":"box","align":"bottomEnd",
+              "padding":"sm","children":[{"type":"timer","target":"{{deadline}}","direction":"up","align":"center"},
+              {"type":"timer","target":1798761600000}]}}}""",
+        )
+        val box = assertIs<WidgetNode.Box>(spec.layouts["small"])
+        assertEquals("bottomEnd", box.align)
+        assertEquals(8, widgetDp(box.padding))
+        val up = assertIs<WidgetNode.Timer>(box.children[0])
+        assertEquals("up", up.direction)
+        assertEquals(1.5e12, WidgetScope(buildJsonObject { put("deadline", 1.5e12) }).number(up.target.content))
+        val down = assertIs<WidgetNode.Timer>(box.children[1])
+        assertEquals(WidgetNode.Timer(JsonPrimitive(1798761600000)), down)
+        assertFailsWith<InvalidWidgetSpec> {
+            parseWidgetSpec("""{"spec":"mobius-widget/1","id":"x","title":"X","layouts":{"small":{"type":"timer"}}}""")
+        }
+    }
+
+    @Test
     fun sizeClassesFollowTheWidgetsDimensions() {
         assertEquals(WidgetSize.Small, WidgetSize.of(160f, 160f))
         assertEquals(WidgetSize.Medium, WidgetSize.of(330f, 160f))

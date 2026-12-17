@@ -77,11 +77,13 @@ private const val DELIVER_LOCATION = "__mobiusDeliverLocation"
  * // its script once and keeps it: { id }, or { error: { code, message } } with code "invalid_spec",
  * // "script_failed" or "unsupported". Saving an id again changes the widget everywhere it's shown.
  * // Any placed copy of the Möbius widget can show any saved widget; pin asks the launcher to add one:
- * // "requested", or "unsupported" (the user adds the Möbius widget and picks it).
+ * // "requested", or "unsupported" (the user adds the Möbius widget and picks it). size ("small",
+ * // "medium" or "large", optional) must be one the widget has, else { error: { code: "invalid_size" } };
+ * // Android lets the launcher pick the new copy's size, and the copy shows the layout that fits it.
  * await MobiusNative.widgets.save(spec)
  * await MobiusNative.widgets.list()    // [{ id, title, sizes }]
  * await MobiusNative.widgets.remove(id) // true if it was there
- * await MobiusNative.widgets.pin(id)
+ * await MobiusNative.widgets.pin(id, size)
  * ```
  *
  * The user stopping location in the app (by leaving the workspace) ends tracking too.
@@ -148,7 +150,9 @@ private val WIDGETS_API =
       save: (spec) => post(${jsString(SAVE_WIDGET)}, { spec: JSON.stringify(spec) }),
       list: () => post(${jsString(LIST_WIDGETS)}),
       remove: (id) => post(${jsString(REMOVE_WIDGET)}, { id: String(id) }),
-      pin: (id) => post(${jsString(PIN_WIDGET)}, { id: String(id) }),
+      pin: (id, size) => post(${jsString(
+        PIN_WIDGET,
+    )}, size == null ? { id: String(id) } : { id: String(id), size: String(size) }),
     }),
     """.trimIndent()
 

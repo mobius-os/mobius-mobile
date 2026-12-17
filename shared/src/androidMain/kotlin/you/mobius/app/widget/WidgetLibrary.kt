@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.GlanceId
 import androidx.glance.appwidget.GlanceAppWidgetManager
@@ -35,6 +36,12 @@ internal val STATE = stringPreferencesKey("state")
 internal val VIEW = stringPreferencesKey("view")
 internal val VIEW_DAY = stringPreferencesKey("viewDay")
 internal val ERROR = stringPreferencesKey("error")
+
+/**
+ * The version of the widget the copy last ran: saving a widget again changes it, so the copy redraws
+ * with the new layouts even when the script gives the same view.
+ */
+internal val REVISION = intPreferencesKey("revision")
 internal const val UNSUPPORTED = "unsupported"
 
 /**
@@ -157,6 +164,7 @@ internal object WidgetLibrary {
         return updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
             prefs.toMutablePreferences().apply {
                 this[SPEC] = spec.id
+                this[REVISION] = spec.hashCode()
                 outcome.onSuccess {
                     this[STATE] = it.state.toString()
                     this[VIEW] = it.view.toString()
