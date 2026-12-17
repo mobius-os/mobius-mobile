@@ -383,10 +383,12 @@ private fun WebView.installNativeBridge(
                     respond(
                         handleWidgetMessage(
                             appContext,
+                            origin,
                             type,
                             data?.optStringOrNull("id"),
                             data?.optStringOrNull("spec"),
-                            data?.optStringOrNull("size"),
+                            dataKey = data?.optStringOrNull("dataKey"),
+                            size = data?.optStringOrNull("size"),
                         ),
                     )
                 }

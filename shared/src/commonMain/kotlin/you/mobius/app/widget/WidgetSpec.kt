@@ -13,6 +13,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /** The format a widget spec says it is in, its `spec` field. */
@@ -26,9 +27,15 @@ const val WIDGET_FORMAT = "mobius-widget/1"
  *   the largest one that fits.
  * - `script`: plain JS with `init(ctx)` → state (optional; else `state`, else `{}`),
  *   `reduce(state, action, ctx)` → state for a button's `action` (`{ name, args }`), and
- *   `view(state, ctx)` → the values layouts bind to with `{{path}}`. `ctx` is `{ today, now }`:
- *   the local date as `YYYY-MM-DD` and the time in ms. No network, timers or storage.
- * - `refresh`: `daily` runs `view` again at midnight, for widgets that show the day.
+ *   `view(state, ctx)` → the values layouts bind to with `{{path}}`. `ctx` is
+ *   `{ today, now, data, dataAt }`: the local date as `YYYY-MM-DD`, the time in ms, and the
+ *   widget's latest live data and when the workspace made it (ms), both null before the first.
+ *   No network, timers or storage.
+ * - `data`: `{ source, params }`, live data the workspace makes for the widget (e.g.
+ *   `agent-usage`). The app fetches it when the widget is saved with a key and at each `refresh`,
+ *   and keeps the last while offline.
+ * - `refresh`: `daily` runs `view` again after midnight, `hourly` every hour; widgets with `data`
+ *   fetch it first.
  * - Sizes (padding, gap): `xs`, `sm`, `md`, `lg`, `xl` or dp. Colors: `accent`, `onAccent`,
  *   `text`, `muted`, `surface`, `surfaceVariant`, `background`, or `#RRGGBB`.
  */
@@ -39,6 +46,7 @@ data class WidgetSpec(
     val title: String,
     val description: String = "",
     val refresh: String? = null,
+    val data: WidgetDataSource? = null,
     val theme: WidgetTheme = WidgetTheme(),
     val state: JsonObject? = null,
     val script: String = "",
@@ -69,16 +77,23 @@ enum class WidgetSize(val key: String) {
     }
 }
 
+/** Where a widget's live data comes from: a [source] the workspace knows, with its [params]. */
+@Serializable
+data class WidgetDataSource(val source: String, val params: JsonObject? = null)
+
 @Serializable
 data class WidgetTheme(val accent: String? = null, val background: String? = null, val text: String? = null)
 
 /**
  * A layout node; its `type` names the kind. Strings may hold `{{path}}` bindings; `fill` takes the
- * free room along the parent row or column.
+ * free room along the parent row or column; `if` ([condition]) leaves the node out unless its value
+ * is truthy ([WidgetScope.shows]). Give `if` one `{{binding}}`: text around or between bindings
+ * makes a string, which counts as true unless it is empty.
  */
 @Serializable
 sealed interface WidgetNode {
     val fill: Boolean
+    val condition: String?
 
     /**
      * Children stacked; with [each] (a binding to an array) instead, [template] once per value, with
@@ -95,6 +110,7 @@ sealed interface WidgetNode {
         val align: String = "start",
         val justify: String = "start",
         override val fill: Boolean = false,
+        @SerialName("if") override val condition: String? = null,
     ) : WidgetNode
 
     @Serializable
@@ -108,6 +124,7 @@ sealed interface WidgetNode {
         val align: String = "start",
         val justify: String = "start",
         override val fill: Boolean = false,
+        @SerialName("if") override val condition: String? = null,
     ) : WidgetNode
 
     /**
@@ -121,6 +138,7 @@ sealed interface WidgetNode {
         val padding: JsonPrimitive? = null,
         val align: String = "center",
         override val fill: Boolean = false,
+        @SerialName("if") override val condition: String? = null,
     ) : WidgetNode
 
     /**
@@ -136,11 +154,16 @@ sealed interface WidgetNode {
         val color: String? = null,
         val align: String = "start",
         override val fill: Boolean = false,
+        @SerialName("if") override val condition: String? = null,
     ) : WidgetNode
 
     @Serializable
     @SerialName("spacer")
-    data class Spacer(val size: JsonPrimitive? = null, override val fill: Boolean = size == null) : WidgetNode
+    data class Spacer(
+        val size: JsonPrimitive? = null,
+        override val fill: Boolean = size == null,
+        @SerialName("if") override val condition: String? = null,
+    ) : WidgetNode
 
     /** [style]: `display`, `title`, `label`, `body`, `caption` or `mono`. */
     @Serializable
@@ -151,6 +174,7 @@ sealed interface WidgetNode {
         val color: String? = null,
         val maxLines: Int = 2,
         override val fill: Boolean = false,
+        @SerialName("if") override val condition: String? = null,
     ) : WidgetNode
 
     /** [style]: `filled` (default), `cell` (a big centered label, for grid cells) or `plain`. */
@@ -164,6 +188,7 @@ sealed interface WidgetNode {
         val shape: String = "rounded",
         val action: WidgetAction? = null,
         override val fill: Boolean = false,
+        @SerialName("if") override val condition: String? = null,
     ) : WidgetNode
 
     /**
@@ -178,6 +203,7 @@ sealed interface WidgetNode {
         val columns: Int = 2,
         val gap: JsonPrimitive? = null,
         override val fill: Boolean = false,
+        @SerialName("if") override val condition: String? = null,
     ) : WidgetNode
 
     /** [value] from 0 to 1. [kind]: `linear` or `circular`. */
@@ -188,6 +214,7 @@ sealed interface WidgetNode {
         val kind: String = "linear",
         val color: String? = null,
         override val fill: Boolean = false,
+        @SerialName("if") override val condition: String? = null,
     ) : WidgetNode
 }
 
@@ -206,6 +233,9 @@ class InvalidWidgetSpec(message: String) : Exception(message)
 private val ID = Regex("[a-z0-9][a-z0-9-]{0,63}")
 private const val MAX_SPEC_CHARS = 256 * 1024
 
+/** Whether [id] can be a widget's id, and so a file name. */
+fun isWidgetId(id: String): Boolean = ID.matches(id)
+
 /** Parses and checks a spec from a workspace; throws [InvalidWidgetSpec]. */
 fun parseWidgetSpec(json: String): WidgetSpec {
     if (json.length > MAX_SPEC_CHARS) throw InvalidWidgetSpec("The spec is larger than 256 KB")
@@ -216,7 +246,7 @@ fun parseWidgetSpec(json: String): WidgetSpec {
         throw InvalidWidgetSpec(e.message?.lineSequence()?.firstOrNull() ?: "Not a widget spec")
     }
     if (spec.spec != WIDGET_FORMAT) throw InvalidWidgetSpec("spec must be \"$WIDGET_FORMAT\", not \"${spec.spec}\"")
-    if (!ID.matches(spec.id)) throw InvalidWidgetSpec("id must be 1-64 of a-z, 0-9 and -")
+    if (!isWidgetId(spec.id)) throw InvalidWidgetSpec("id must be 1-64 of a-z, 0-9 and -")
     if (spec.title.isBlank()) throw InvalidWidgetSpec("title is empty")
     if (spec.sizes.isEmpty()) throw InvalidWidgetSpec("layouts needs small, medium or large")
     return spec
@@ -257,6 +287,18 @@ class WidgetScope(private val values: JsonObject) {
 
     fun flag(template: String): Boolean = (value(template) as? JsonPrimitive)?.booleanOrNull == true
 
+    /** Whether [node] is drawn: it has no `if`, or its value isn't false, null, missing, 0, "" or NaN. */
+    fun shows(node: WidgetNode): Boolean {
+        val template = node.condition ?: return true
+        val value = if (BINDING.matchEntire(template.trim()) != null) value(template) else JsonPrimitive(text(template))
+        return when {
+            value is JsonNull -> false
+            value !is JsonPrimitive -> true
+            value.isString -> value.content.isNotEmpty()
+            else -> value.booleanOrNull ?: value.doubleOrNull?.let { it != 0.0 && !it.isNaN() } ?: true
+        }
+    }
+
     fun action(action: WidgetAction): JsonObject = buildJsonObject {
         put("name", action.name)
         put("args", JsonObject(action.args.mapValues { (_, template) -> value(template) }))
@@ -281,13 +323,56 @@ class WidgetScope(private val values: JsonObject) {
 @Serializable
 data class ReducerResult(val state: JsonObject, val view: JsonObject)
 
-/** What the script gets as `ctx`: the local date (`YYYY-MM-DD`) and the time in ms. */
-data class WidgetContext(val today: String, val now: Long) {
+/**
+ * What the script gets as `ctx`: the local date (`YYYY-MM-DD`), the time in ms, and the widget's
+ * latest live [data] and when it was made ([dataAt], ms), or null for none yet.
+ */
+data class WidgetContext(
+    val today: String,
+    val now: Long,
+    val data: JsonElement? = null,
+    val dataAt: Long? = null,
+) {
     fun toJson(): JsonObject = buildJsonObject {
         put("today", today)
         put("now", now)
+        put("data", data ?: JsonNull)
+        put("dataAt", dataAt)
     }
 }
+
+/** A widget's live data, as the workspace gives it and the app keeps it: [data] and when it was made, in ms. */
+data class WidgetLiveData(val data: JsonElement, val at: Long) {
+    fun toJson(): JsonObject = buildJsonObject {
+        put("data", data)
+        put("at", at)
+    }
+}
+
+/** The most bytes of JSON a widget's live data may have; more is ignored. */
+const val MAX_WIDGET_DATA_BYTES = 16 * 1024
+
+/** `{ "data": …, "at": ms }`, or null if [json] isn't that or its data is too large. */
+fun parseWidgetData(json: String): WidgetLiveData? {
+    val response = runCatching { WidgetJson.parseToJsonElement(json) }.getOrNull() as? JsonObject ?: return null
+    val data = response["data"] ?: return null
+    val at = (response["at"] as? JsonPrimitive)?.let { it.longOrNull ?: it.doubleOrNull?.toLong() } ?: return null
+    if (data.toString().encodeToByteArray().size > MAX_WIDGET_DATA_BYTES) return null
+    return WidgetLiveData(data, at)
+}
+
+const val DAILY = "daily"
+const val HOURLY = "hourly"
+
+/** The refresh period a widget refreshed [refresh] is in at the local [hour] (`YYYY-MM-DDTHH`). */
+fun refreshPeriod(refresh: String?, hour: String): String = if (refresh == HOURLY) hour else hour.substringBefore('T')
+
+/**
+ * Whether a view made at the local hour [viewHour] (`YYYY-MM-DDTHH`, null for none) is out of date
+ * at [nowHour]: for `hourly` widgets when the hour changed, for the others when the day did.
+ */
+fun isViewStale(refresh: String?, viewHour: String?, nowHour: String): Boolean =
+    viewHour == null || refreshPeriod(refresh, viewHour) != refreshPeriod(refresh, nowHour)
 
 /**
  * A JS program that runs [script] and evaluates to the [ReducerResult] as JSON: from [state], or

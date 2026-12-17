@@ -15,18 +15,21 @@ import kotlinx.serialization.json.JsonObject
 
 internal const val WIDGET_LOG = "MobiusWidget"
 
-/** The script's `ctx` now: today's local date and the time. */
-internal fun widgetContext(): WidgetContext {
+/** The script's `ctx` now: today's local date, the time and the widget's [live] data. */
+internal fun widgetContext(live: WidgetLiveData?): WidgetContext {
     val now = Calendar.getInstance()
-    val today = String.format(
-        Locale.ROOT,
-        "%04d-%02d-%02d",
-        now.get(Calendar.YEAR),
-        now.get(Calendar.MONTH) + 1,
-        now.get(Calendar.DAY_OF_MONTH),
-    )
-    return WidgetContext(today, now.timeInMillis)
+    return WidgetContext(localHour(now).substringBefore('T'), now.timeInMillis, live?.data, live?.at)
 }
+
+/** The local hour of [time], `YYYY-MM-DDTHH`: when a view was made, for [isViewStale]. */
+internal fun localHour(time: Calendar = Calendar.getInstance()): String = String.format(
+    Locale.ROOT,
+    "%04d-%02d-%02dT%02d",
+    time.get(Calendar.YEAR),
+    time.get(Calendar.MONTH) + 1,
+    time.get(Calendar.DAY_OF_MONTH),
+    time.get(Calendar.HOUR_OF_DAY),
+)
 
 /** A device without a JS sandbox (Android 8 and later, with a recent WebView, has one). */
 class ScriptsUnsupported : Exception("JavaScriptSandbox unsupported")
@@ -43,9 +46,15 @@ internal object WidgetScripts {
     private val lock = Mutex()
     private var sandbox: JavaScriptSandbox? = null
 
-    suspend fun run(context: Context, spec: WidgetSpec, state: JsonObject?, action: JsonObject?): ReducerResult {
+    suspend fun run(
+        context: Context,
+        spec: WidgetSpec,
+        state: JsonObject?,
+        action: JsonObject?,
+        live: WidgetLiveData?,
+    ): ReducerResult {
         val started = System.nanoTime()
-        val json = evaluate(context, reducerProgram(spec, state, action, widgetContext()))
+        val json = evaluate(context, reducerProgram(spec, state, action, widgetContext(live)))
         Log.d(WIDGET_LOG, "${spec.id} ${action?.get("name")}: ${(System.nanoTime() - started) / 1_000_000} ms")
         return parseReducerResult(json)
     }

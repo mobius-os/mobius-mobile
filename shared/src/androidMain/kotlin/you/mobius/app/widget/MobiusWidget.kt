@@ -89,7 +89,7 @@ class MobiusWidget : GlanceAppWidget() {
         val fresh = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
         provideContent {
             val current = currentState<Preferences>()
-            val prefs = if ((fresh[VIEW_DAY] ?: "") > (current[VIEW_DAY] ?: "")) fresh else current
+            val prefs = if ((fresh[VIEW_HOUR] ?: "") > (current[VIEW_HOUR] ?: "")) fresh else current
             val spec = prefs[SPEC]?.let { WidgetLibrary.get(context, it) }
             val colors = WidgetColors(spec?.theme ?: WidgetTheme())
             val size = LocalSize.current.let { WidgetSize.of(it.width.value, it.height.value) }
@@ -119,7 +119,7 @@ class MobiusWidget : GlanceAppWidget() {
                         colors,
                     )
 
-                    view != null -> Node(
+                    view != null && WidgetScope(view).shows(layout) -> Node(
                         layout,
                         WidgetScope(view),
                         colors,
@@ -210,16 +210,23 @@ private fun boxAlignment(value: String): Alignment {
     return Alignment(horizontal, vertical)
 }
 
-/** A row's or column's children: its own, or its template once for each value of `each`. */
+/**
+ * A row's or column's children: its own, or its template once for each value of `each`; without
+ * those whose `if` is falsy.
+ */
 private fun children(
     children: List<WidgetNode>,
     each: String?,
     template: WidgetNode?,
     scope: WidgetScope,
 ): List<Pair<WidgetNode, WidgetScope>> {
-    if (each == null || template == null) return children.map { it to scope }
-    val items = scope.value(each) as? JsonArray ?: return emptyList()
-    return items.mapIndexed { index, item -> template to scope.with(item, index, "item") }
+    val all = if (each == null || template == null) {
+        children.map { it to scope }
+    } else {
+        val items = scope.value(each) as? JsonArray ?: return emptyList()
+        items.mapIndexed { index, item -> template to scope.with(item, index, "item") }
+    }
+    return all.filter { (child, childScope) -> childScope.shows(child) }
 }
 
 /** Whether [node] stretches across its column: rows, grids and progress bars do, as do filling nodes. */
@@ -281,7 +288,7 @@ private fun Node(
             modifier.padding(widgetDp(node.padding).dp),
             contentAlignment = boxAlignment(node.align),
         ) {
-            node.children.take(MAX_CHILDREN).forEach { child ->
+            node.children.filter(scope::shows).take(MAX_CHILDREN).forEach { child ->
                 val childModifier = when {
                     child.fill -> GlanceModifier.fillMaxSize()
                     stretches(child) -> GlanceModifier.fillMaxWidth()
@@ -349,8 +356,11 @@ private fun Node(
                     Row(GlanceModifier.defaultWeight().fillMaxWidth()) {
                         cells.take(MAX_CHILDREN).forEach { item ->
                             val cellScope = scope.with(item, index++, "cell", "item")
+                            // A cell left out by its `if` keeps its place, so the others stay in line.
                             Box(GlanceModifier.defaultWeight().fillMaxHeight().padding(half)) {
-                                Node(node.cell, cellScope, colors, GlanceModifier.fillMaxSize(), bounded = true)
+                                if (cellScope.shows(node.cell)) {
+                                    Node(node.cell, cellScope, colors, GlanceModifier.fillMaxSize(), bounded = true)
+                                }
                             }
                         }
                     }

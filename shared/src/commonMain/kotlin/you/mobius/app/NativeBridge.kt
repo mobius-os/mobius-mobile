@@ -76,11 +76,13 @@ private const val DELIVER_LOCATION = "__mobiusDeliverLocation"
  * // format (WidgetSpec). save checks the spec, runs
  * // its script once and keeps it: { id }, or { error: { code, message } } with code "invalid_spec",
  * // "script_failed" or "unsupported". Saving an id again changes the widget everywhere it's shown.
+ * // For a spec with data, dataKey is the key the app fetches its live data with, from this page's
+ * // origin only (GET /api/widget-data/<id>, X-Widget-Key); saving again without one keeps the key.
  * // Any placed copy of the Möbius widget can show any saved widget; pin asks the launcher to add one:
  * // "requested", or "unsupported" (the user adds the Möbius widget and picks it). size ("small",
  * // "medium" or "large", optional) must be one the widget has, else { error: { code: "invalid_size" } };
  * // Android lets the launcher pick the new copy's size, and the copy shows the layout that fits it.
- * await MobiusNative.widgets.save(spec)
+ * await MobiusNative.widgets.save(spec, { dataKey })
  * await MobiusNative.widgets.list()    // [{ id, title, sizes }]
  * await MobiusNative.widgets.remove(id) // true if it was there
  * await MobiusNative.widgets.pin(id, size)
@@ -147,7 +149,10 @@ internal fun bridgeScript(origin: String, post: String, widgets: Boolean = false
 private val WIDGETS_API =
     """
     widgets: Object.freeze({
-      save: (spec) => post(${jsString(SAVE_WIDGET)}, { spec: JSON.stringify(spec) }),
+      save: (spec, options = {}) => post(${jsString(SAVE_WIDGET)}, {
+        spec: JSON.stringify(spec),
+        ...(typeof options?.dataKey === "string" ? { dataKey: options.dataKey } : {}),
+      }),
       list: () => post(${jsString(LIST_WIDGETS)}),
       remove: (id) => post(${jsString(REMOVE_WIDGET)}, { id: String(id) }),
       pin: (id, size) => post(${jsString(

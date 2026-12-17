@@ -66,9 +66,9 @@
         <receiver
             android:name="you.mobius.app.widget.WidgetPinnedReceiver"
             android:exported="false" />
-        <!-- Redraws daily widgets ("refresh": "daily") after midnight (Midnight). -->
+        <!-- Redraws widgets with a "refresh" ("daily", "hourly") when their period ends (WidgetAlarm). -->
         <receiver
-            android:name="you.mobius.app.widget.WidgetMidnightReceiver"
+            android:name="you.mobius.app.widget.WidgetRefreshReceiver"
             android:exported="false" />
     </application>
 

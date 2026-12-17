@@ -3,10 +3,13 @@ package you.mobius.app.widget
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -126,6 +129,75 @@ class WidgetSpecTest {
         assertTrue("typeof init === \"function\" ? init(ctx)" in program)
         assertTrue("\"today\":\"2026-12-17\"" in program)
         assertTrue("reduce(" !in program.substringAfter(";JSON.stringify"))
+    }
+
+    @Test
+    fun contextGivesTheLiveDataAndWhenItWasMade() {
+        val usage = buildJsonObject { put("used", 0.4) }
+        val ctx = WidgetContext("2026-12-17", 1L, usage, 2L).toJson()
+        assertEquals(usage, ctx["data"])
+        assertEquals(JsonPrimitive(2L), ctx["dataAt"])
+        val none = WidgetContext("2026-12-17", 1L).toJson()
+        assertEquals(JsonNull, none["data"])
+        assertEquals(JsonNull, none["dataAt"])
+        val program = reducerProgram(parseWidgetSpec(HABITS), null, null, WidgetContext("2026-12-17", 1L, usage, 2L))
+        assertTrue("\"data\":{\"used\":0.4},\"dataAt\":2" in program)
+    }
+
+    @Test
+    fun readsLiveDataAndIgnoresWhatIsTooLarge() {
+        assertEquals(
+            WidgetLiveData(buildJsonObject { put("used", 3) }, 1765000000000L),
+            parseWidgetData("""{"data":{"used":3},"at":1765000000000}"""),
+        )
+        assertEquals(WidgetLiveData(JsonNull, 5L), parseWidgetData("""{"data":null,"at":5}"""))
+        assertNull(parseWidgetData("""{"data":{"used":3}}"""))
+        assertNull(parseWidgetData("not json"))
+        assertNull(parseWidgetData("""{"data":"${"x".repeat(MAX_WIDGET_DATA_BYTES + 1)}","at":5}"""))
+    }
+
+    @Test
+    fun nodesWithAFalsyIfAreLeftOut() {
+        val spec = parseWidgetSpec(
+            """{"spec":"mobius-widget/1","id":"x","title":"X","layouts":{
+              "small":{"type":"text","text":"s","if":"{{on}}"}}}""",
+        )
+        assertEquals("{{on}}", spec.layoutFor(WidgetSize.Small)?.condition)
+        val values = WidgetScope(
+            buildJsonObject {
+                put("yes", true)
+                put("no", false)
+                put("zero", 0)
+                put("one", 1)
+                put("empty", "")
+                put("word", "a")
+                put("nothing", JsonNull)
+                put("list", JsonArray(emptyList()))
+                put("item", JsonObject(emptyMap()))
+            },
+        )
+        fun shows(condition: String?) = values.shows(WidgetNode.Spacer(condition = condition))
+        assertTrue(shows(null))
+        listOf("{{yes}}", "{{one}}", "{{word}}", "{{list}}", "{{item}}", "shown", "{{word}}!").forEach {
+            assertTrue(shows(it), it)
+        }
+        listOf("{{no}}", "{{zero}}", "{{empty}}", "{{nothing}}", "{{missing}}", "{{item.missing}}", "").forEach {
+            assertFalse(shows(it), it)
+        }
+    }
+
+    @Test
+    fun dailyViewsAreStaleOnANewDayAndHourlyOnesOnANewHour() {
+        assertFalse(isViewStale(DAILY, "2026-12-17T09", "2026-12-17T23"))
+        assertTrue(isViewStale(DAILY, "2026-12-17T23", "2026-12-18T00"))
+        assertFalse(isViewStale(null, "2026-12-17T09", "2026-12-17T10"))
+        assertTrue(isViewStale(null, "2026-12-17T09", "2026-12-18T09"))
+        assertFalse(isViewStale(HOURLY, "2026-12-17T09", "2026-12-17T09"))
+        assertTrue(isViewStale(HOURLY, "2026-12-17T09", "2026-12-17T10"))
+        assertTrue(isViewStale(HOURLY, "2026-12-17T09", "2026-12-18T09"))
+        assertTrue(isViewStale(DAILY, null, "2026-12-17T09"))
+        assertEquals("2026-12-17", refreshPeriod(DAILY, "2026-12-17T09"))
+        assertEquals("2026-12-17T09", refreshPeriod(HOURLY, "2026-12-17T09"))
     }
 
     private companion object {

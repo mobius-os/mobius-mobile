@@ -14,16 +14,21 @@ import you.mobius.app.REMOVE_WIDGET
 import you.mobius.app.SAVE_WIDGET
 import you.mobius.app.jsString
 
-/** Answers a `MobiusNative.widgets` message (see bridgeScript) with its reply as JSON. */
+/**
+ * Answers a `MobiusNative.widgets` message (see bridgeScript) from a page of [origin] with its reply
+ * as JSON; [dataKey] is the key to a saved widget's live data, kept to fetch it from [origin] only.
+ */
 internal suspend fun handleWidgetMessage(
     context: Context,
+    origin: String,
     type: String,
     id: String?,
     spec: String?,
+    dataKey: String? = null,
     size: String? = null,
 ): String = when (type) {
     SAVE_WIDGET -> try {
-        buildJsonObject { put("id", WidgetLibrary.save(context, spec.orEmpty()).id) }.toString()
+        buildJsonObject { put("id", WidgetLibrary.save(context, spec.orEmpty(), dataKey, origin).id) }.toString()
     } catch (e: CancellationException) {
         throw e
     } catch (e: InvalidWidgetSpec) {
