@@ -1,0 +1,898 @@
+{
+  "ok": true,
+  "state": {
+    "mines": [
+      40,
+      0,
+      33,
+      62,
+      61,
+      17,
+      39,
+      46,
+      63,
+      29
+    ],
+    "open": [
+      27,
+      36,
+      35,
+      44,
+      53,
+      52,
+      51,
+      60,
+      59,
+      58,
+      57,
+      56,
+      49,
+      48,
+      50,
+      43,
+      42,
+      34,
+      41,
+      45,
+      37,
+      28,
+      26,
+      20,
+      19,
+      18,
+      12,
+      21,
+      13,
+      22,
+      14,
+      23,
+      31,
+      30,
+      15,
+      7,
+      6,
+      5,
+      4,
+      11,
+      10,
+      3,
+      2,
+      9,
+      1
+    ],
+    "flags": [],
+    "flagMode": false,
+    "over": null
+  },
+  "tree": {
+    "type": "column",
+    "padding": "sm",
+    "children": [
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "text",
+            "fill": true,
+            "text": "10 mines left",
+            "style": "label",
+            "color": "text",
+            "align": "start",
+            "maxLines": 1
+          },
+          {
+            "type": "button",
+            "label": "⛏ Dig",
+            "style": "tonal",
+            "enabled": true,
+            "color": "surfaceVariant",
+            "textColor": "accent",
+            "action": {
+              "name": "mode",
+              "args": {}
+            }
+          },
+          {
+            "type": "button",
+            "label": "New",
+            "style": "tonal",
+            "enabled": true,
+            "color": "surfaceVariant",
+            "textColor": "accent",
+            "action": {
+              "name": "restart",
+              "args": {}
+            }
+          }
+        ],
+        "gap": "sm",
+        "align": "center"
+      },
+      {
+        "type": "column",
+        "fill": true,
+        "grid": true,
+        "children": [
+          {
+            "type": "row",
+            "fill": true,
+            "grid": true,
+            "children": [
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "text",
+                "action": {
+                  "name": "tap",
+                  "args": {
+                    "r": 0,
+                    "c": 0
+                  }
+                },
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "1",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "accent",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              }
+            ],
+            "gap": "xs"
+          },
+          {
+            "type": "row",
+            "fill": true,
+            "grid": true,
+            "children": [
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "text",
+                "action": {
+                  "name": "tap",
+                  "args": {
+                    "r": 1,
+                    "c": 0
+                  }
+                },
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "2",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "success",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "1",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "accent",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              }
+            ],
+            "gap": "xs"
+          },
+          {
+            "type": "row",
+            "fill": true,
+            "grid": true,
+            "children": [
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "text",
+                "action": {
+                  "name": "tap",
+                  "args": {
+                    "r": 2,
+                    "c": 0
+                  }
+                },
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "text",
+                "action": {
+                  "name": "tap",
+                  "args": {
+                    "r": 2,
+                    "c": 1
+                  }
+                },
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "1",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "accent",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "1",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "accent",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "1",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "accent",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "1",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "accent",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              }
+            ],
+            "gap": "xs"
+          },
+          {
+            "type": "row",
+            "fill": true,
+            "grid": true,
+            "children": [
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "text",
+                "action": {
+                  "name": "tap",
+                  "args": {
+                    "r": 3,
+                    "c": 0
+                  }
+                },
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "text",
+                "action": {
+                  "name": "tap",
+                  "args": {
+                    "r": 3,
+                    "c": 1
+                  }
+                },
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "2",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "success",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "1",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "accent",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "text",
+                "action": {
+                  "name": "tap",
+                  "args": {
+                    "r": 3,
+                    "c": 5
+                  }
+                },
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "2",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "success",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "1",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "accent",
+                "fill": true
+              }
+            ],
+            "gap": "xs"
+          },
+          {
+            "type": "row",
+            "fill": true,
+            "grid": true,
+            "children": [
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "text",
+                "action": {
+                  "name": "tap",
+                  "args": {
+                    "r": 4,
+                    "c": 0
+                  }
+                },
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "text",
+                "action": {
+                  "name": "tap",
+                  "args": {
+                    "r": 4,
+                    "c": 1
+                  }
+                },
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "1",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "accent",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "1",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "accent",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "2",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "success",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "text",
+                "action": {
+                  "name": "tap",
+                  "args": {
+                    "r": 4,
+                    "c": 6
+                  }
+                },
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "text",
+                "action": {
+                  "name": "tap",
+                  "args": {
+                    "r": 4,
+                    "c": 7
+                  }
+                },
+                "fill": true
+              }
+            ],
+            "gap": "xs"
+          },
+          {
+            "type": "row",
+            "fill": true,
+            "grid": true,
+            "children": [
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "text",
+                "action": {
+                  "name": "tap",
+                  "args": {
+                    "r": 5,
+                    "c": 0
+                  }
+                },
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "2",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "success",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "1",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "accent",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "1",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "accent",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "text",
+                "action": {
+                  "name": "tap",
+                  "args": {
+                    "r": 5,
+                    "c": 6
+                  }
+                },
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "text",
+                "action": {
+                  "name": "tap",
+                  "args": {
+                    "r": 5,
+                    "c": 7
+                  }
+                },
+                "fill": true
+              }
+            ],
+            "gap": "xs"
+          },
+          {
+            "type": "row",
+            "fill": true,
+            "grid": true,
+            "children": [
+              {
+                "type": "button",
+                "label": "1",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "accent",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "1",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "accent",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "1",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "accent",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "3",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "danger",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "text",
+                "action": {
+                  "name": "tap",
+                  "args": {
+                    "r": 6,
+                    "c": 6
+                  }
+                },
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "text",
+                "action": {
+                  "name": "tap",
+                  "args": {
+                    "r": 6,
+                    "c": 7
+                  }
+                },
+                "fill": true
+              }
+            ],
+            "gap": "xs"
+          },
+          {
+            "type": "row",
+            "fill": true,
+            "grid": true,
+            "children": [
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "text",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "1",
+                "style": "cell",
+                "enabled": false,
+                "color": "surface",
+                "textColor": "accent",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "text",
+                "action": {
+                  "name": "tap",
+                  "args": {
+                    "r": 7,
+                    "c": 5
+                  }
+                },
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "text",
+                "action": {
+                  "name": "tap",
+                  "args": {
+                    "r": 7,
+                    "c": 6
+                  }
+                },
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "text",
+                "action": {
+                  "name": "tap",
+                  "args": {
+                    "r": 7,
+                    "c": 7
+                  }
+                },
+                "fill": true
+              }
+            ],
+            "gap": "xs"
+          }
+        ],
+        "gap": "xs"
+      }
+    ],
+    "gap": "xs"
+  },
+  "size": "large",
+  "errors": [],
+  "warnings": []
+}

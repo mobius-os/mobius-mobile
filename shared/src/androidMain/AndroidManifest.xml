@@ -35,6 +35,36 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/upload_paths" />
         </provider>
+
+        <!-- The home-screen widget; see widgets/MobiusWidget.kt. -->
+        <receiver
+            android:name="you.mobius.app.widgets.MobiusWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mobius_widget_info" />
+        </receiver>
+
+        <!-- Told by the system which widget was placed for a page's widgets.pin. -->
+        <receiver
+            android:name="you.mobius.app.widgets.WidgetPinnedReceiver"
+            android:exported="false" />
+
+        <!-- Picks what a widget added from the launcher's widget list shows. -->
+        <activity
+            android:name="you.mobius.app.widgets.WidgetConfigureActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Material.NoActionBar">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
     </application>
 
 </manifest>

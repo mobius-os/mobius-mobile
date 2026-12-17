@@ -15,7 +15,7 @@ actual fun rememberKeyValueStore(): KeyValueStore {
     }
 }
 
-private class SharedPreferencesStore(private val prefs: SharedPreferences) : KeyValueStore {
+internal class SharedPreferencesStore(private val prefs: SharedPreferences) : KeyValueStore {
     override fun getString(key: String): String? = prefs.getString(key, null)
 
     override fun putString(key: String, value: String) {

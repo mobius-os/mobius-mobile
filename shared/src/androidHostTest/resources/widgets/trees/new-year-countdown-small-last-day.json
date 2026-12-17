@@ -1,0 +1,44 @@
+{
+  "ok": true,
+  "state": {},
+  "tree": {
+    "type": "column",
+    "padding": "md",
+    "children": [
+      {
+        "type": "text",
+        "text": "🎆 New Year",
+        "style": "label",
+        "color": "muted",
+        "align": "center"
+      },
+      {
+        "type": "text",
+        "text": "1",
+        "style": "display",
+        "color": "text",
+        "align": "center"
+      },
+      {
+        "type": "text",
+        "text": "day to go",
+        "style": "caption",
+        "color": "muted",
+        "align": "center"
+      },
+      {
+        "type": "timer",
+        "target": 1798758000000,
+        "direction": "down",
+        "style": "title",
+        "color": "text",
+        "align": "center"
+      }
+    ],
+    "align": "center",
+    "justify": "center"
+  },
+  "size": "small",
+  "errors": [],
+  "warnings": []
+}

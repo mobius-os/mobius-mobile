@@ -53,6 +53,9 @@ kotlin {
             implementation(libs.androidx.webkit)
             implementation(libs.androidx.browser)
             implementation(libs.ktor.client.android)
+            // Home-screen widgets: Glance draws them, QuickJS runs their scripts (see widgets/).
+            implementation(libs.androidx.glance.appwidget)
+            implementation(libs.quickjs.kt)
         }
         commonMain.dependencies {
             implementation(libs.compose.runtime)
@@ -74,6 +77,7 @@ kotlin {
             implementation(libs.roborazzi)
             implementation(libs.roborazzi.compose)
             implementation(libs.compose.uiTestJunit4)
+            implementation(libs.androidx.glance.appwidget.testing)
         }
         // Tests on a device or emulator (connectedAndroidDeviceTest), for what only a real WebView does.
         getByName("androidDeviceTest").dependencies {

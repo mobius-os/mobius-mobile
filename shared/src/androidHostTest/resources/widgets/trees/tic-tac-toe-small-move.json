@@ -1,0 +1,199 @@
+{
+  "ok": true,
+  "state": {
+    "board": [
+      "X",
+      "",
+      "",
+      "",
+      "O",
+      "",
+      "",
+      "",
+      ""
+    ],
+    "wins": 0,
+    "losses": 0,
+    "draws": 0
+  },
+  "tree": {
+    "type": "column",
+    "padding": "sm",
+    "children": [
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "text",
+            "fill": true,
+            "text": "Your move",
+            "style": "label",
+            "color": "text",
+            "align": "start",
+            "maxLines": 1
+          }
+        ],
+        "align": "center"
+      },
+      {
+        "type": "column",
+        "fill": true,
+        "grid": true,
+        "children": [
+          {
+            "type": "row",
+            "fill": true,
+            "grid": true,
+            "children": [
+              {
+                "type": "button",
+                "label": "✕",
+                "style": "cell",
+                "enabled": false,
+                "color": "surfaceVariant",
+                "textColor": "accent",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "danger",
+                "action": {
+                  "name": "play",
+                  "args": {
+                    "i": 1
+                  }
+                },
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "danger",
+                "action": {
+                  "name": "play",
+                  "args": {
+                    "i": 2
+                  }
+                },
+                "fill": true
+              }
+            ],
+            "gap": "xs"
+          },
+          {
+            "type": "row",
+            "fill": true,
+            "grid": true,
+            "children": [
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "danger",
+                "action": {
+                  "name": "play",
+                  "args": {
+                    "i": 3
+                  }
+                },
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "◯",
+                "style": "cell",
+                "enabled": false,
+                "color": "surfaceVariant",
+                "textColor": "danger",
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "danger",
+                "action": {
+                  "name": "play",
+                  "args": {
+                    "i": 5
+                  }
+                },
+                "fill": true
+              }
+            ],
+            "gap": "xs"
+          },
+          {
+            "type": "row",
+            "fill": true,
+            "grid": true,
+            "children": [
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "danger",
+                "action": {
+                  "name": "play",
+                  "args": {
+                    "i": 6
+                  }
+                },
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "danger",
+                "action": {
+                  "name": "play",
+                  "args": {
+                    "i": 7
+                  }
+                },
+                "fill": true
+              },
+              {
+                "type": "button",
+                "label": "",
+                "style": "cell",
+                "enabled": true,
+                "color": "surfaceVariant",
+                "textColor": "danger",
+                "action": {
+                  "name": "play",
+                  "args": {
+                    "i": 8
+                  }
+                },
+                "fill": true
+              }
+            ],
+            "gap": "xs"
+          }
+        ],
+        "gap": "xs"
+      }
+    ],
+    "gap": "xs"
+  },
+  "size": "small",
+  "errors": [],
+  "warnings": []
+}

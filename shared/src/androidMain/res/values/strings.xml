@@ -4,4 +4,9 @@
     <string name="location_notification_text">With %1$s</string>
     <string name="download_started">Downloading %1$s</string>
     <string name="download_unavailable">No app can download this file</string>
+    <!-- The home-screen widget in the launcher's widget list -->
+    <string name="widget_label">Möbius widget</string>
+    <string name="widget_description">Games, trackers and countdowns made in your Möbius chats</string>
+    <string name="widget_preview_title">Möbius</string>
+    <string name="widget_preview_text">Widgets from your chats</string>
 </resources>

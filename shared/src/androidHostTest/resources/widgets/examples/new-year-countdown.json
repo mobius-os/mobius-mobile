@@ -1,0 +1,55 @@
+{
+  "spec": "mobius-widget/1",
+  "id": "new-year-countdown",
+  "title": "New Year countdown",
+  "description": "Days, then a live clock, until 1 January 2027.",
+  "refresh": "hourly",
+  "layouts": {
+    "small": {
+      "type": "column",
+      "padding": "md",
+      "align": "center",
+      "justify": "center",
+      "children": [
+        {
+          "type": "text",
+          "text": "🎆 New Year",
+          "style": "label",
+          "color": "muted",
+          "align": "center"
+        },
+        {
+          "type": "text",
+          "if": "{{counting}}",
+          "text": "{{days}}",
+          "style": "display",
+          "align": "center"
+        },
+        {
+          "type": "text",
+          "if": "{{counting}}",
+          "text": "{{unit}} to go",
+          "style": "caption",
+          "color": "muted",
+          "align": "center"
+        },
+        {
+          "type": "timer",
+          "if": "{{lastDay}}",
+          "target": "{{target}}",
+          "direction": "down",
+          "style": "title",
+          "align": "center"
+        },
+        {
+          "type": "text",
+          "if": "{{arrived}}",
+          "text": "Happy New Year!",
+          "style": "title",
+          "align": "center"
+        }
+      ]
+    }
+  },
+  "script": "var DAY = 86400000\n\nfunction view(state, ctx) {\n  // Midnight on 1 January 2027 in the phone's own time zone.\n  var target = Date.UTC(2027, 0, 1) - ctx.tzOffset * 60000\n  var left = target - ctx.now\n  var days = Math.max(0, Math.ceil(left / DAY))\n  return {\n    target: target,\n    days: days,\n    unit: days === 1 ? 'day' : 'days',\n    arrived: left <= 0,\n    counting: left > 0,\n    lastDay: left > 0 && left <= DAY\n  }\n}\n"
+}

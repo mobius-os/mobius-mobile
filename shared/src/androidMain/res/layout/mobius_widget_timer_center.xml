@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A widget's timer node (WidgetRenderer's TimerNode), its text at the center. The renderer sets its
+     time, size and color; Chronometer counts by itself. -->
+<Chronometer xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/mobius_widget_timer"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:fontFeatureSettings="tnum"
+    android:gravity="center_horizontal"
+    android:includeFontPadding="false"
+    android:maxLines="1"
+    android:textStyle="bold" />

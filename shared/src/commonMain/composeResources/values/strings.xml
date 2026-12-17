@@ -91,4 +91,24 @@
     <string name="folder_original_kept">The copy is at the new place, but “%1$s” couldn't be removed, so both are there now.</string>
     <!-- The name of a shared folder whose real name the phone doesn't say -->
     <string name="folder_unnamed">Folder</string>
+
+    <!-- Home-screen widgets. What the workspace page gets when the phone can't keep or place a
+         widget; the widget runtime's own messages about a spec are shown as they are. -->
+    <string name="widget_error_not_a_spec">That isn't a widget spec.</string>
+    <string name="widget_error_not_found">The phone has no widget “%1$s”. Save it first.</string>
+    <string name="widget_error_failed">The phone couldn't do that with the widget.</string>
+    <!-- The widget on the home screen -->
+    <string name="widget_default_title">Möbius</string>
+    <string name="widget_default_text">Tap to open your workspace</string>
+    <string name="widget_removed">This widget was removed. Add it again from a Möbius chat.</string>
+    <string name="widget_timed_out">The widget took too long, so it was stopped.</string>
+    <string name="widget_engine_failed">The widget couldn't run.</string>
+    <string name="widget_cannot_draw">This widget can't be drawn.</string>
+    <!-- Read out for an empty square of a game board -->
+    <string name="widget_empty_cell">Empty</string>
+    <!-- The screen to pick what a widget added from the launcher's widget list shows -->
+    <string name="widget_configure_title">Choose a widget</string>
+    <string name="widget_configure_empty">No widgets yet. Ask for one in a Möbius chat, then tap Add to home screen.</string>
+    <string name="widget_configure_shortcut">Möbius shortcut</string>
+    <string name="widget_configure_shortcut_description">Opens your workspace</string>
 </resources>

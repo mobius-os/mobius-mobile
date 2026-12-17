@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's one home-screen widget (MobiusWidget). It shows any widget spec saved from a Möbius
+     chat, drawn by its generic renderer, or the Möbius shortcut. 2x2 cells to start, resizable;
+     it draws the spec's small, medium or large layout for its size. updatePeriodMillis (30 min,
+     the shortest Android allows) lets widgets with an hourly or daily refresh draw the new hour. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="you.mobius.app.widgets.WidgetConfigureActivity"
+    android:description="@string/widget_description"
+    android:initialLayout="@layout/glance_default_loading_layout"
+    android:minWidth="110dp"
+    android:minHeight="110dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="110dp"
+    android:previewLayout="@layout/mobius_widget_preview"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="2"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen"
+    android:widgetFeatures="reconfigurable" />

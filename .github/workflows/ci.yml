@@ -75,6 +75,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       # Formatting, lint, host tests (which render the store screenshots) and the store listing check.
       - run: ./gradlew check :androidApp:assembleDebug
+      # The debug app, so a PR can be installed on a phone straight from its checks page.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-apk
+          path: androidApp/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

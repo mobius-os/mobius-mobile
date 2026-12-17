@@ -1,0 +1,47 @@
+{
+  "ok": true,
+  "state": {
+    "days": []
+  },
+  "tree": {
+    "type": "column",
+    "padding": "md",
+    "children": [
+      {
+        "type": "text",
+        "text": "🔥 0",
+        "style": "display",
+        "color": "text",
+        "align": "center"
+      },
+      {
+        "type": "text",
+        "text": "days in a row",
+        "style": "caption",
+        "color": "muted",
+        "align": "center"
+      },
+      {
+        "type": "spacer",
+        "size": "sm"
+      },
+      {
+        "type": "button",
+        "label": "Done today",
+        "style": "filled",
+        "enabled": true,
+        "color": "accent",
+        "textColor": "onAccent",
+        "action": {
+          "name": "done",
+          "args": {}
+        }
+      }
+    ],
+    "align": "center",
+    "justify": "center"
+  },
+  "size": "small",
+  "errors": [],
+  "warnings": []
+}

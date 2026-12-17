@@ -1,0 +1,49 @@
+{
+  "ok": true,
+  "state": {
+    "days": [
+      "2026-12-16"
+    ]
+  },
+  "tree": {
+    "type": "column",
+    "padding": "md",
+    "children": [
+      {
+        "type": "text",
+        "text": "🔥 1",
+        "style": "display",
+        "color": "text",
+        "align": "center"
+      },
+      {
+        "type": "text",
+        "text": "day in a row",
+        "style": "caption",
+        "color": "muted",
+        "align": "center"
+      },
+      {
+        "type": "spacer",
+        "size": "sm"
+      },
+      {
+        "type": "button",
+        "label": "Done ✓",
+        "style": "tonal",
+        "enabled": true,
+        "color": "surfaceVariant",
+        "textColor": "accent",
+        "action": {
+          "name": "undo",
+          "args": {}
+        }
+      }
+    ],
+    "align": "center",
+    "justify": "center"
+  },
+  "size": "small",
+  "errors": [],
+  "warnings": []
+}

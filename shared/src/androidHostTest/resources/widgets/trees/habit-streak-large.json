@@ -1,0 +1,108 @@
+{
+  "ok": true,
+  "state": {
+    "days": []
+  },
+  "tree": {
+    "type": "row",
+    "padding": "md",
+    "children": [
+      {
+        "type": "column",
+        "fill": true,
+        "children": [
+          {
+            "type": "text",
+            "text": "🔥 0 days",
+            "style": "title",
+            "color": "text",
+            "align": "start"
+          },
+          {
+            "type": "text",
+            "text": "Best 0",
+            "style": "caption",
+            "color": "muted",
+            "align": "start"
+          },
+          {
+            "type": "spacer",
+            "size": "xs"
+          },
+          {
+            "type": "row",
+            "children": [
+              {
+                "type": "text",
+                "text": "○",
+                "style": "title",
+                "color": "muted",
+                "align": "start"
+              },
+              {
+                "type": "text",
+                "text": "○",
+                "style": "title",
+                "color": "muted",
+                "align": "start"
+              },
+              {
+                "type": "text",
+                "text": "○",
+                "style": "title",
+                "color": "muted",
+                "align": "start"
+              },
+              {
+                "type": "text",
+                "text": "○",
+                "style": "title",
+                "color": "muted",
+                "align": "start"
+              },
+              {
+                "type": "text",
+                "text": "○",
+                "style": "title",
+                "color": "muted",
+                "align": "start"
+              },
+              {
+                "type": "text",
+                "text": "○",
+                "style": "title",
+                "color": "muted",
+                "align": "start"
+              },
+              {
+                "type": "text",
+                "text": "○",
+                "style": "title",
+                "color": "muted",
+                "align": "start"
+              }
+            ],
+            "gap": "xs"
+          }
+        ]
+      },
+      {
+        "type": "button",
+        "label": "Done today",
+        "style": "filled",
+        "enabled": true,
+        "color": "accent",
+        "textColor": "onAccent",
+        "action": {
+          "name": "done",
+          "args": {}
+        }
+      }
+    ],
+    "gap": "md",
+    "align": "center"
+  },
+  "size": "medium",
+  "errors": [],
+  "warnings": []
+}

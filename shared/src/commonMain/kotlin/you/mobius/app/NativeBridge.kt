@@ -1,5 +1,10 @@
 package you.mobius.app
 
+import you.mobius.app.widgets.LIST_WIDGETS
+import you.mobius.app.widgets.PIN_WIDGET
+import you.mobius.app.widgets.REMOVE_WIDGET
+import you.mobius.app.widgets.SAVE_WIDGET
+
 /** The name of the message channel between the page script and the app. */
 internal const val BRIDGE_NAME = "mobiusNative"
 
@@ -64,6 +69,20 @@ private const val DELIVER_LOCATION = "__mobiusDeliverLocation"
  * // Files only; nothing may be at `to` yet.
  * await MobiusNative.copyFolderFile(id, path, to)  // null
  * await MobiusNative.moveFolderFile(id, path, to)  // null
+ *
+ * // Home-screen widgets, only where the app has them ([widgets]; Android). A spec is a
+ * // mobius-widget/1 document; the app keeps it on the phone and draws it with its one renderer.
+ * // save checks it with the widget runtime first; saving an id again updates every placed copy,
+ * // which keeps its state. Errors are { error: { code, message } } with code "invalid_spec" (the
+ * // message is the runtime's), "not_found" (no saved spec with that id) or "device_error".
+ * await MobiusNative.widgets.save(spec)     // { saved: true }
+ * // "requested": the system asked the user to place it. "unsupported": the launcher can't place
+ * // widgets for an app, so the user adds it from its widget list (Möbius, then the widget, which
+ * // offers the saved specs). size ("small" | "medium" | "large") is the page's choice; the
+ * // launcher decides the size, and the user resizes it.
+ * await MobiusNative.widgets.pin(id, size)
+ * await MobiusNative.widgets.list()         // [{ id, title, revision }]; revision counts this phone's saves
+ * await MobiusNative.widgets.remove(id)     // null; placed copies say the widget was removed
  * ```
  *
  * The user stopping location in the app (by leaving the workspace) ends tracking too.
@@ -71,7 +90,7 @@ private const val DELIVER_LOCATION = "__mobiusDeliverLocation"
  * [post] is a JS expression for a function that sends a message type, with optional data, to the
  * app and returns a promise of the reply.
  */
-internal fun bridgeScript(origin: String, post: String): String =
+internal fun bridgeScript(origin: String, post: String, widgets: Boolean): String =
     """
     (() => {
       if (location.origin !== ${jsString(origin)} || window.MobiusNative) return;
@@ -118,10 +137,32 @@ internal fun bridgeScript(origin: String, post: String): String =
         }),
         moveFolderFile: (id, path, to) => post(${jsString(MOVE_FOLDER_FILE)}, {
           id: String(id), path: String(path), to: String(to),
-        }),
+        }),${if (widgets) widgetsScript else ""}
       });
     })();
     """.trimIndent()
+
+/** `MobiusNative.widgets` (see [bridgeScript]), a property of the object literal there. */
+private val widgetsScript =
+    """
+
+        widgets: Object.freeze({
+          save: (spec) => {
+            let json;
+            try {
+              json = JSON.stringify(spec);
+            } catch (e) {
+              json = undefined;
+            }
+            return post(${jsString(SAVE_WIDGET)}, { spec: typeof json === "string" ? json : null });
+          },
+          pin: (id, size) => post(${jsString(PIN_WIDGET)}, {
+            id: String(id), size: size == null ? null : String(size),
+          }),
+          list: () => post(${jsString(LIST_WIDGETS)}),
+          remove: (id) => post(${jsString(REMOVE_WIDGET)}, { id: String(id) }),
+        }),
+    """.trimEnd()
 
 /** The reply to [REGISTER_PUSH], as a JS/JSON expression. */
 internal fun pushRegistrationJs(token: String?, platform: String): String =

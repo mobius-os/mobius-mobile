@@ -1,0 +1,19 @@
+{
+  "ok": false,
+  "state": {
+    "mines": null,
+    "open": [],
+    "flags": [],
+    "flagMode": false,
+    "over": null
+  },
+  "tree": null,
+  "size": "large",
+  "errors": [
+    {
+      "path": "layouts.large.children.1.cells",
+      "message": "8 rows; at most 4 for this widget size."
+    }
+  ],
+  "warnings": []
+}

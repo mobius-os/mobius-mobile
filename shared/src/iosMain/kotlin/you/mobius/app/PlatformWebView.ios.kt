@@ -363,7 +363,7 @@ private class NativeBridge(val origin: String, private val onSignOut: () -> Unit
         val post =
             "(type, data) => window.webkit.messageHandlers.$BRIDGE_NAME.postMessage({ type, data }).then(JSON.parse)"
         val controller = webView.configuration.userContentController
-        listOf(bridgeScript(origin, post), filePickerScript(origin, post)).forEach { script ->
+        listOf(bridgeScript(origin, post, widgets = false), filePickerScript(origin, post)).forEach { script ->
             controller.addUserScript(
                 WKUserScript(
                     source = script,

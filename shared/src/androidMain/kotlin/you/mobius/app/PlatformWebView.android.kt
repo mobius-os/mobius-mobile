@@ -66,6 +66,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
+import you.mobius.app.widgets.AndroidWidgets
+import you.mobius.app.widgets.WIDGET_MESSAGES
+import you.mobius.app.widgets.WidgetBridge
+import you.mobius.app.widgets.WidgetMessage
 
 // Android's WebView doesn't keep the focused field above the keyboard on its own, so it shrinks
 // for the keyboard, but straight to the final height rather than following the animation.
@@ -129,6 +133,7 @@ actual fun PlatformWebView(
     val folderAccess = rememberFolderAccess()
     val store = rememberKeyValueStore()
     val sharedFolders = remember(folderAccess, store) { SharedFolders(folderAccess, store, Dispatchers.IO) }
+    val widgets = remember(context) { AndroidWidgets.get(context).bridge }
     val scope = rememberCoroutineScope()
     // A new window leaves the page where it is.
     val newWindows = remember { NewWindows { currentOnBlockedPage(BlockedPage(it)) } }
@@ -264,6 +269,7 @@ actual fun PlatformWebView(
                                 startLocation = { options, done -> currentRequestLocationStart(options, done) },
                                 signOut = { currentOnSignOut() },
                                 sharedFolders = sharedFolders,
+                                widgets = widgets,
                                 scope = scope,
                             )
                             installDictation(origin, dictation)
@@ -313,6 +319,7 @@ private fun WebView.installNativeBridge(
     startLocation: (LocationOptions, (LocationStart) -> Unit) -> Unit,
     signOut: () -> Unit,
     sharedFolders: SharedFolders,
+    widgets: WidgetBridge,
     scope: CoroutineScope,
 ) {
     // Both are in every WebView from the last several years; without them there's no bridge.
@@ -370,9 +377,20 @@ private fun WebView.installNativeBridge(
                 )
                 scope.launch { respond(sharedFolders.handle(type, message)) }
             }
+
+            in WIDGET_MESSAGES -> {
+                val data = request.optJSONObject("data")
+                val message = WidgetMessage(
+                    spec = data?.optStringOrNull("spec"),
+                    id = data?.optStringOrNull("id"),
+                    size = data?.optStringOrNull("size"),
+                )
+                // Saved with this page's origin: the widget's open actions go back to it.
+                scope.launch { respond(widgets.handle(type, message, origin)) }
+            }
         }
     }
-    WebViewCompat.addDocumentStartJavaScript(this, bridgeScript(origin, AndroidPost), allowedOrigins)
+    WebViewCompat.addDocumentStartJavaScript(this, bridgeScript(origin, AndroidPost, widgets = true), allowedOrigins)
 }
 
 /**
