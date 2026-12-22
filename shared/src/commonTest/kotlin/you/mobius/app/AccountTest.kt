@@ -347,18 +347,37 @@ class AccountTest {
     }
 
     @Test
-    fun signOutDuringAPushRegistrationIgnoresItsToken() {
-        val results = mutableListOf<String?>()
-        PushBridge.registrationHandler = {}
-        PushBridge.tokenDeletionHandler = {}
-        try {
-            PushBridge.requestRegistration { results += it }
-            PushBridge.deleteToken()
-            PushBridge.registrationFinished("late-token")
-            assertEquals(listOf<String?>(null), results)
-            assertNull(PushBridge.token.value)
-        } finally {
-            resetPush()
+    fun pushRegistrationOfASignedOutAccountDoesNotAnswerTheNextOne() {
+        // The earlier account's registration ends late, with a token or without.
+        listOf("late-token", null).forEach { late ->
+            val calls = mutableListOf<String>()
+            val earlier = mutableListOf<String?>()
+            val next = mutableListOf<String?>()
+            PushBridge.registrationHandler = { calls += "register" }
+            PushBridge.tokenDeletionHandler = { calls += "delete" }
+            try {
+                PushBridge.requestRegistration { earlier += it }
+                PushBridge.deleteToken()
+                assertEquals(listOf<String?>(null), earlier)
+                assertTrue(PushBridge.tokenDeletionPending)
+
+                // The next account waits for the earlier registration, then for the deletion.
+                PushBridge.requestRegistration { next += it }
+                assertEquals(listOf("register"), calls)
+                PushBridge.registrationFinished(late)
+                assertEquals(listOf("register", "delete"), calls)
+                PushBridge.tokenDeletionFinished(true)
+                assertEquals(listOf("register", "delete", "register"), calls)
+                assertEquals(emptyList(), next)
+                assertNull(PushBridge.token.value)
+
+                PushBridge.registrationFinished("new-token")
+                assertEquals(listOf<String?>("new-token"), next)
+                assertEquals(listOf<String?>(null), earlier)
+                assertEquals("new-token", PushBridge.token.value)
+            } finally {
+                resetPush()
+            }
         }
     }
 

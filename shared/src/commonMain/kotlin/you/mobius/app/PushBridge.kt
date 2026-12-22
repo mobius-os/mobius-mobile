@@ -39,7 +39,7 @@ object PushBridge {
     private var store: KeyValueStore? = null
     private var deletingToken = false
 
-    /** [registrationHandler] was asked for the token the [pendingRegistrations] wait for. */
+    /** [registrationHandler] runs and hasn't called [registrationFinished] yet, maybe for an account that signed out. */
     private var registering = false
     private val pendingRegistrations = mutableListOf<(String?) -> Unit>()
     private val _token = MutableStateFlow<String?>(null)
@@ -79,9 +79,10 @@ object PushBridge {
     }
 
     fun registrationFinished(token: String?) {
-        // Signed out meanwhile: this token is for the account that is gone.
         if (!registering) return
         registering = false
+        // Signed out meanwhile: this answer is for the account that is gone, not for who waits now.
+        if (tokenDeletionPending) return retryTokenDeletion()
         if (token != null) _token.value = token
         answerRegistrations(token)
     }
@@ -103,7 +104,6 @@ object PushBridge {
      */
     internal fun deleteToken() {
         _token.value = null
-        registering = false
         answerRegistrations(null)
         // No push in this build, so there's no token.
         if (tokenDeletionHandler == null) return
@@ -117,9 +117,12 @@ object PushBridge {
         if (store.getString(TOKEN_DELETION_KEY) != null) tokenDeletionPending = true
     }
 
-    /** Deletes the token if that's still to be done. */
+    /**
+     * Deletes the token if that's still to be done. A registration that is still running finishes first:
+     * its token would be left over, and its answer couldn't be told from the next account's.
+     */
     internal fun retryTokenDeletion() {
-        if (!tokenDeletionPending || deletingToken) return
+        if (!tokenDeletionPending || deletingToken || registering) return
         val handler = tokenDeletionHandler ?: return answerRegistrations(null)
         deletingToken = true
         handler()
