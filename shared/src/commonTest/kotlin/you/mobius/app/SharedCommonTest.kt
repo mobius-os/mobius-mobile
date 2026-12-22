@@ -65,6 +65,23 @@ class SharedCommonTest {
     }
 
     @Test
+    fun failedPushRegistrationAnswersEveryWaitingPageAndCanBeTriedAgain() {
+        var asked = 0
+        PushBridge.registrationHandler = { asked++ }
+        val results = mutableListOf<String?>()
+        PushBridge.requestRegistration { results += it }
+        PushBridge.requestRegistration { results += it }
+        PushBridge.registrationFinished(null)
+        assertEquals(listOf<String?>(null, null), results)
+
+        PushBridge.requestRegistration { results += it }
+        assertEquals(2, asked)
+        PushBridge.registrationFinished("token")
+        assertEquals("token", results.last())
+        PushBridge.registrationHandler = null
+    }
+
+    @Test
     fun locationOptionsFallBackToDefaultsAndLimits() {
         assertEquals(LocationOptions(), locationOptions(null, null, null))
         assertEquals(LocationOptions(true, 1_000, 0.0), locationOptions(true, 5.0, -3.0))

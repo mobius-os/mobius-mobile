@@ -271,10 +271,16 @@ class Account(
 
     /**
      * Signs out locally straight away (after a running wipe, which signs out anyway), then tells the
-     * server; that failing (offline) doesn't matter.
+     * server; that failing (offline) doesn't matter. The push token is deleted too, so the account's
+     * workspaces can't send to this phone any more; [PushBridge] sees to that by itself.
      */
     suspend fun signOut() {
-        val current = sessionLock.withLock { token?.also { forget(null) } } ?: return
+        val current = sessionLock.withLock {
+            token?.also {
+                forget(null)
+                PushBridge.deleteToken()
+            }
+        } ?: return
         try {
             service.revoke(current)
         } catch (e: CancellationException) {

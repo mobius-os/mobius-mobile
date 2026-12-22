@@ -9,7 +9,7 @@ import FirebaseMessaging
 /// Push notifications: permission and token for the workspace page (through `PushBridge`), and
 /// opening a notification's page when it's tapped.
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-    /// The page asked for push before APNs gave this device its token, which Firebase needs first.
+    /// The page asked for push and waits for APNs to give this device its token, which Firebase needs first.
     private var awaitingAPNsToken = false
 
     func application(
@@ -24,20 +24,25 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             FirebaseApp.configure()
             Messaging.messaging().delegate = self
             PushBridge.shared.registrationHandler = { [weak self] in self?.registerForPush() }
-            PushBridge.shared.tokenDeletionHandler = { Messaging.messaging().deleteToken { _ in } }
-            application.registerForRemoteNotifications()
+            PushBridge.shared.tokenDeletionHandler = {
+                // Stops notifications on the phone itself, so also while Firebase can't be reached.
+                UIApplication.shared.unregisterForRemoteNotifications()
+                Messaging.messaging().deleteToken { error in
+                    DispatchQueue.main.async { PushBridge.shared.tokenDeletionFinished(deleted: error == nil) }
+                }
+            }
         }
         #endif
         return true
     }
 
-    // Show notifications while the app is open too, like Android does.
+    // Show notifications while the app is open too, like Android does; not those of an account that signed out.
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler([.banner, .list, .sound])
+        completionHandler(PushBridge.shared.tokenDeletionPending ? [] : [.banner, .list, .sound])
     }
 
     func userNotificationCenter(
@@ -79,10 +84,10 @@ extension AppDelegate: MessagingDelegate {
             DispatchQueue.main.async {
                 if !granted {
                     PushBridge.shared.registrationFinished(token: nil)
-                } else if Messaging.messaging().apnsToken == nil {
-                    self.awaitingAPNsToken = true
                 } else {
-                    self.fetchToken()
+                    // On every request, so one after a failure tries again. Once registered, iOS answers right away.
+                    self.awaitingAPNsToken = true
+                    UIApplication.shared.registerForRemoteNotifications()
                 }
             }
         }

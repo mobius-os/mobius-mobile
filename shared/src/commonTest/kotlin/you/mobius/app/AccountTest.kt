@@ -270,6 +270,117 @@ class AccountTest {
         assertEquals(AccountState.SignedOut(), account.state.value)
     }
 
+    // Push after signing out
+
+    /** A workspace page registers for push and gets [token]. */
+    private fun registerForPush(token: String) {
+        PushBridge.registrationHandler = { PushBridge.registrationFinished(token) }
+        PushBridge.requestRegistration {}
+        PushBridge.registrationHandler = null
+    }
+
+    /** [PushBridge] is shared by all tests: leaves nothing to be done for the next one. */
+    private fun resetPush() {
+        if (PushBridge.tokenDeletionPending) PushBridge.tokenDeletionFinished(true)
+        PushBridge.tokenDeletionHandler = null
+        PushBridge.registrationHandler = null
+    }
+
+    @Test
+    fun signOutOfflineDeletesThePushTokenLater() = runTest {
+        val store = MemoryStore()
+        PushBridge.restoreTokenDeletion(store)
+        registerForPush("push-token")
+        var deletions = 0
+        PushBridge.tokenDeletionHandler = { deletions++ }
+        try {
+            val service = HttpMobiusAccountService(client = HttpClient(MockEngine { error("offline") }))
+            val account = Account(service, MemoryTokenStore("saved-token"), store)
+            account.signOut()
+            // Signed out already, although the deletion hasn't answered.
+            assertEquals(AccountState.SignedOut(), account.state.value)
+            assertNull(PushBridge.token.value)
+            assertEquals(1, deletions)
+
+            PushBridge.tokenDeletionFinished(false)
+            assertTrue(PushBridge.tokenDeletionPending)
+            assertEquals("true", store.getString("push_token_deletion"))
+
+            PushBridge.retryTokenDeletion()
+            PushBridge.tokenDeletionFinished(true)
+            assertEquals(2, deletions)
+            assertFalse(PushBridge.tokenDeletionPending)
+            assertNull(store.getString("push_token_deletion"))
+        } finally {
+            resetPush()
+        }
+    }
+
+    @Test
+    fun nextAccountRegistersForPushOnlyAfterTheEarlierTokenIsDeleted() {
+        val calls = mutableListOf<String>()
+        val results = mutableListOf<String?>()
+        PushBridge.tokenDeletionHandler = { calls += "delete" }
+        PushBridge.registrationHandler = { calls += "register" }
+        try {
+            // The app was closed with the deletion still to be done.
+            PushBridge.restoreTokenDeletion(MemoryStore().apply { putString("push_token_deletion", "true") })
+
+            PushBridge.requestRegistration { results += it }
+            PushBridge.tokenDeletionFinished(false)
+            assertEquals(listOf("delete"), calls)
+            assertEquals(listOf<String?>(null), results)
+
+            PushBridge.requestRegistration { results += it }
+            PushBridge.tokenDeletionFinished(true)
+            assertEquals(listOf("delete", "delete", "register"), calls)
+            PushBridge.registrationFinished("new-token")
+            assertEquals("new-token", results.last())
+
+            // Nothing is left that could delete the new account's token.
+            PushBridge.retryTokenDeletion()
+            assertEquals(3, calls.size)
+            assertEquals("new-token", PushBridge.token.value)
+        } finally {
+            resetPush()
+        }
+    }
+
+    @Test
+    fun pushRegistrationOfASignedOutAccountDoesNotAnswerTheNextOne() {
+        // The earlier account's registration ends late, with a token or without.
+        listOf("late-token", null).forEach { late ->
+            val calls = mutableListOf<String>()
+            val earlier = mutableListOf<String?>()
+            val next = mutableListOf<String?>()
+            PushBridge.registrationHandler = { calls += "register" }
+            PushBridge.tokenDeletionHandler = { calls += "delete" }
+            try {
+                PushBridge.requestRegistration { earlier += it }
+                PushBridge.deleteToken()
+                assertEquals(listOf<String?>(null), earlier)
+                assertTrue(PushBridge.tokenDeletionPending)
+
+                // The next account waits for the earlier registration, then for the deletion.
+                PushBridge.requestRegistration { next += it }
+                assertEquals(listOf("register"), calls)
+                PushBridge.registrationFinished(late)
+                assertEquals(listOf("register", "delete"), calls)
+                PushBridge.tokenDeletionFinished(true)
+                assertEquals(listOf("register", "delete", "register"), calls)
+                assertEquals(emptyList(), next)
+                assertNull(PushBridge.token.value)
+
+                PushBridge.registrationFinished("new-token")
+                assertEquals(listOf<String?>("new-token"), next)
+                assertEquals(listOf<String?>(null), earlier)
+                assertEquals("new-token", PushBridge.token.value)
+            } finally {
+                resetPush()
+            }
+        }
+    }
+
     @Test
     fun lastWorkspaceIsOnlyOneOfTheAccountsAndClearedOnSignOut() = runTest {
         val body = """{"workspaces":[{"id":"mob_1","name":"Acme","url":"https://acme.example"}]}"""
@@ -517,8 +628,11 @@ class AccountTest {
     fun deletingTheAccountWipesTheSessionAndLocalData() = runTest {
         val fixture = DeletionFixture()
         var pushTokenDeletions = 0
-        PushBridge.registrationFinished("push-token")
-        PushBridge.tokenDeletionHandler = { pushTokenDeletions++ }
+        registerForPush("push-token")
+        PushBridge.tokenDeletionHandler = {
+            pushTokenDeletions++
+            PushBridge.tokenDeletionFinished(true)
+        }
         try {
             assertEquals(DeleteAccountResult.Deleted, fixture.delete(FakeAuthAnswer.Approve))
             with(fixture) {
@@ -755,8 +869,11 @@ class AccountTest {
     fun signingOutDuringAWipeStillWipesEverything() = runTest {
         val fixture = SessionFixture()
         var pushTokenDeletions = 0
-        PushBridge.registrationFinished("push-token")
-        PushBridge.tokenDeletionHandler = { pushTokenDeletions++ }
+        registerForPush("push-token")
+        PushBridge.tokenDeletionHandler = {
+            pushTokenDeletions++
+            PushBridge.tokenDeletionFinished(true)
+        }
         try {
             fixture.service.workspacesReply.complete(Result.failure(AccountException.Unauthorized()))
             val load = async { fixture.account.loadWorkspaces() }

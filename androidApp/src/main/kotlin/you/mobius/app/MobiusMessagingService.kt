@@ -31,6 +31,8 @@ class MobiusMessagingService : FirebaseMessagingService() {
 
     // In the background FCM shows notification messages itself; in the foreground they come here.
     override fun onMessageReceived(message: RemoteMessage) {
+        // From a workspace of an account that signed out.
+        if (PushBridge.tokenDeletionPending) return
         val notification = message.notification ?: return
         showNotification(this, notification.title, notification.body, message.data[EXTRA_URL])
     }

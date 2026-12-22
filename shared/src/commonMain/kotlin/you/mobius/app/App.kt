@@ -35,6 +35,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.launch
 
 internal val Accent = Color(0xFF6B53D4)
@@ -56,9 +58,12 @@ fun App() {
         val fake = LocalInspectionMode.current
         val authSheet = if (fake) fakeAuthSheet else platformAuthSheet
         val account = remember(fake) {
+            PushBridge.restoreTokenDeletion(store)
             val service = if (fake) FakeMobiusAccountService({ FakeServerConfig() }) else HttpMobiusAccountService()
             Account(service, tokenStore, store, localData = localData)
         }
+        // Signed out while offline: finish that at launch, or when the user comes back to the app.
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { PushBridge.retryTokenDeletion() }
         val accountState by account.state.collectAsState()
         // The staging app opens only a Möbius on staging; the production app opens any without asking.
         val workspaceChecker =
