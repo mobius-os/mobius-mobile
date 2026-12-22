@@ -24,19 +24,25 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             FirebaseApp.configure()
             Messaging.messaging().delegate = self
             PushBridge.shared.registrationHandler = { [weak self] in self?.registerForPush() }
-            PushBridge.shared.tokenDeletionHandler = { Messaging.messaging().deleteToken { _ in } }
+            PushBridge.shared.tokenDeletionHandler = {
+                // Stops notifications on the phone itself, so also while Firebase can't be reached.
+                UIApplication.shared.unregisterForRemoteNotifications()
+                Messaging.messaging().deleteToken { error in
+                    DispatchQueue.main.async { PushBridge.shared.tokenDeletionFinished(deleted: error == nil) }
+                }
+            }
         }
         #endif
         return true
     }
 
-    // Show notifications while the app is open too, like Android does.
+    // Show notifications while the app is open too, like Android does; not those of an account that signed out.
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler([.banner, .list, .sound])
+        completionHandler(PushBridge.shared.tokenDeletionPending ? [] : [.banner, .list, .sound])
     }
 
     func userNotificationCenter(

@@ -82,11 +82,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Deletes the Firebase push token, when the account is deleted. */
+/** Deletes the Firebase push token, when the user signs out or the account is deleted. */
 private fun deletePushToken(context: Context) {
     // No google-services.json in this build: Firebase isn't set up, so there's no token.
-    if (FirebaseApp.getApps(context).isEmpty()) return
-    FirebaseMessaging.getInstance().deleteToken()
+    if (FirebaseApp.getApps(context).isEmpty()) return PushBridge.tokenDeletionFinished(true)
+    FirebaseMessaging.getInstance().deleteToken().addOnCompleteListener { task ->
+        PushBridge.tokenDeletionFinished(task.isSuccessful)
+    }
 }
 
 @Preview
