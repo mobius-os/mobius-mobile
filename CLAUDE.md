@@ -14,7 +14,7 @@ Kotlin Multiplatform + Compose Multiplatform app targeting Android and iOS (no d
 - Android/host tests: `./gradlew :shared:testAndroidHostTest`
 - iOS simulator tests: `./gradlew :shared:iosSimulatorArm64Test`
 - Single test: `./gradlew :shared:testAndroidHostTest --tests "you.mobius.app.SharedCommonTest"` (append `.methodName` for one method)
-- iOS app: open `iosApp/` in Xcode and run (it links the static `Shared` framework built from `:shared`).
+- iOS app: open `iosApp/` in Xcode and run (it links the static `Shared` framework built from `:shared`). Schemes: "iosApp" (Debug/Release, production) and "iosApp Staging". iPhone only. iOS push uses FirebaseMessaging (Swift package); the "Copy Firebase Config" build phase copies `iosApp/Firebase/GoogleService-Info.plist` (production) or `GoogleService-Info-Staging.plist` into the app, and without it the build has no push (see `iosApp/Firebase/README.md`). Declare any new required-reason API (UserDefaults, file timestamps, …) in `iosApp/iosApp/PrivacyInfo.xcprivacy`.
 
 - Format check / auto-fix (ktlint via Spotless, all Kotlin incl. `iosMain` and `.gradle.kts`): `./gradlew spotlessCheck` / `./gradlew spotlessApply`. Rules live in `.editorconfig`; the trailing-comma settings are also passed in the root `build.gradle.kts` because ktlint ignores them from `.editorconfig` under Spotless.
 - Android Lint (`androidApp` + `:shared` via `checkDependencies`): `./gradlew :androidApp:lint` → `androidApp/build/reports/lint-results-debug.html`. Lint can't see `iosMain`.

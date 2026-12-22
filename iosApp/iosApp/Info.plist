@@ -8,6 +8,9 @@
 	<!-- Which mobius.you the app talks to; read by MainViewController. -->
 	<key>MobiusEnvironment</key>
 	<string>$(MOBIUS_ENVIRONMENT)</string>
+	<!-- Only HTTPS and the system's own encryption, which is exempt: no export compliance question per upload. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<!-- AppDelegate passes the APNs token to Firebase itself, so Firebase needn't swizzle it. -->
