@@ -9,7 +9,7 @@ import FirebaseMessaging
 /// Push notifications: permission and token for the workspace page (through `PushBridge`), and
 /// opening a notification's page when it's tapped.
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-    /// The page asked for push before APNs gave this device its token, which Firebase needs first.
+    /// The page asked for push and waits for APNs to give this device its token, which Firebase needs first.
     private var awaitingAPNsToken = false
 
     func application(
@@ -25,7 +25,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             Messaging.messaging().delegate = self
             PushBridge.shared.registrationHandler = { [weak self] in self?.registerForPush() }
             PushBridge.shared.tokenDeletionHandler = { Messaging.messaging().deleteToken { _ in } }
-            application.registerForRemoteNotifications()
         }
         #endif
         return true
@@ -79,10 +78,10 @@ extension AppDelegate: MessagingDelegate {
             DispatchQueue.main.async {
                 if !granted {
                     PushBridge.shared.registrationFinished(token: nil)
-                } else if Messaging.messaging().apnsToken == nil {
-                    self.awaitingAPNsToken = true
                 } else {
-                    self.fetchToken()
+                    // On every request, so one after a failure tries again. Once registered, iOS answers right away.
+                    self.awaitingAPNsToken = true
+                    UIApplication.shared.registerForRemoteNotifications()
                 }
             }
         }
