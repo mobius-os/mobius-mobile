@@ -5,5 +5,11 @@
 	<!-- Remote notifications (AppDelegate registers for them; PushBridge hands the token to the page). -->
 	<key>aps-environment</key>
 	<string>development</string>
+	<!-- Shared App Store links open in the app (ContentView). iOS allows it once mobius.you's
+	     /.well-known/apple-app-site-association names this app. -->
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:$(LINK_HOST)</string>
+	</array>
 </dict>
 </plist>

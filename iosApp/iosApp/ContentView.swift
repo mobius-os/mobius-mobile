@@ -14,5 +14,7 @@ struct ContentView: View {
     var body: some View {
         ComposeView()
             .ignoresSafeArea()
+            // A shared App Store link (associated domains in iosApp.entitlements).
+            .onOpenURL { SharedApp.shared.open(url: $0.absoluteString) }
     }
 }

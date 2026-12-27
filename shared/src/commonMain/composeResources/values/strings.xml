@@ -7,6 +7,8 @@
     <string name="start_description">Möbius brings chat, AI agents, and the apps they build into one workspace. Ask for a habit tracker, a news brief, or a tool for your project. Use the result beside the conversation, keep its source, and open the same workspace on your phone.</string>
     <string name="sign_in">Sign in with Möbius</string>
     <string name="use_different_account">Use a different account</string>
+    <!-- Above the sign-in button when the user opened a link to an app someone shared -->
+    <string name="sign_in_for_shared_app">Sign in to open the app you were sent.</string>
     <string name="try_again">Try again</string>
 
     <!-- Why the user is signed out, or why signing in or loading the workspaces failed -->
@@ -25,6 +27,11 @@
     <string name="workspaces_subtitle">Open existing workspaces</string>
     <string name="workspaces_empty">No workspaces yet</string>
     <string name="open_website">Open mobius.you</string>
+    <!-- In place of the subtitle when the user opened a link to an app someone shared -->
+    <string name="workspaces_shared_app">Choose where to open the app you were sent</string>
+    <!-- The same, for a user without a Möbius of their own; the button continues on mobius.you -->
+    <string name="shared_app_needs_own">The app you were sent runs in your own Möbius, and you don't have one yet.</string>
+    <string name="shared_app_set_up">Set up your Möbius</string>
     <string name="sign_out">Sign out</string>
     <string name="delete_account">Delete account</string>
     <!-- A workspace's status, shown as a badge when it isn't running -->

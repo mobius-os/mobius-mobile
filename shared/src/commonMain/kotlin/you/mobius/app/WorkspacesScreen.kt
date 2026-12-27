@@ -61,7 +61,10 @@ import you.mobius.app.resources.error_sign_in_denied
 import you.mobius.app.resources.error_sign_in_failed
 import you.mobius.app.resources.error_workspaces_failed
 import you.mobius.app.resources.open_website
+import you.mobius.app.resources.shared_app_needs_own
+import you.mobius.app.resources.shared_app_set_up
 import you.mobius.app.resources.sign_in
+import you.mobius.app.resources.sign_in_for_shared_app
 import you.mobius.app.resources.sign_out
 import you.mobius.app.resources.signed_out_account_deleted
 import you.mobius.app.resources.signed_out_session_expired
@@ -76,6 +79,7 @@ import you.mobius.app.resources.status_stopped
 import you.mobius.app.resources.try_again
 import you.mobius.app.resources.use_different_account
 import you.mobius.app.resources.workspaces_empty
+import you.mobius.app.resources.workspaces_shared_app
 import you.mobius.app.resources.workspaces_subtitle
 import you.mobius.app.resources.workspaces_title
 
@@ -84,14 +88,20 @@ internal val DimText = Color.White.copy(alpha = 0.6f)
 /** Errors, failures, and actions that can't be undone. */
 internal val Danger = Color(0xFFFF6B6B)
 
-/** The signed-in account's workspaces, loaded again each time the screen opens. */
+/**
+ * The signed-in account's workspaces, loaded again each time the screen opens. With [sharedApp], the
+ * listing of an app someone shared, the user picks where to open it, or sets up a Möbius for it in the
+ * browser ([onSetUpForSharedApp]) if none is their own.
+ */
 @Composable
 internal fun WorkspacesScreen(
     profile: AccountProfile,
     loadWorkspaces: suspend () -> WorkspacesResult,
-    onOpen: (String) -> Unit,
+    onOpen: (Workspace) -> Unit,
     onSignOut: () -> Unit,
     onDeleteAccount: () -> Unit,
+    sharedApp: String? = null,
+    onSetUpForSharedApp: () -> Unit = {},
 ) {
     var result by remember { mutableStateOf<WorkspacesResult?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -99,6 +109,7 @@ internal fun WorkspacesScreen(
         result = null
         result = loadWorkspaces()
     }
+    val noneOfTheirOwn = (result as? WorkspacesResult.Loaded)?.workspaces?.none { it.isOwn } == true
 
     Column(
         modifier = Modifier
@@ -127,7 +138,13 @@ internal fun WorkspacesScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(Res.string.workspaces_subtitle),
+                    text = stringResource(
+                        if (sharedApp != null && !noneOfTheirOwn) {
+                            Res.string.workspaces_shared_app
+                        } else {
+                            Res.string.workspaces_subtitle
+                        },
+                    ),
                     color = Color.Gray,
                     fontSize = 14.sp,
                 )
@@ -145,20 +162,38 @@ internal fun WorkspacesScreen(
                     }
                 }
 
-                is WorkspacesResult.Loaded -> if (current.workspaces.isEmpty()) {
-                    item {
-                        val uriHandler = LocalUriHandler.current
-                        Centered {
-                            Text(stringResource(Res.string.workspaces_empty), color = Color.White, fontSize = 18.sp)
-                            Spacer(Modifier.height(16.dp))
-                            PrimaryButton(stringResource(Res.string.open_website)) {
-                                uriHandler.openUri(MobiusEnvironment.current.website)
+                is WorkspacesResult.Loaded -> {
+                    if (sharedApp != null && noneOfTheirOwn) {
+                        item {
+                            val uriHandler = LocalUriHandler.current
+                            Centered {
+                                Text(
+                                    stringResource(Res.string.shared_app_needs_own),
+                                    color = Color.White,
+                                    fontSize = 18.sp,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Spacer(Modifier.height(16.dp))
+                                PrimaryButton(stringResource(Res.string.shared_app_set_up)) {
+                                    uriHandler.openUri(sharedAppSetupPage(sharedApp))
+                                    onSetUpForSharedApp()
+                                }
+                            }
+                        }
+                    } else if (current.workspaces.isEmpty()) {
+                        item {
+                            val uriHandler = LocalUriHandler.current
+                            Centered {
+                                Text(stringResource(Res.string.workspaces_empty), color = Color.White, fontSize = 18.sp)
+                                Spacer(Modifier.height(16.dp))
+                                PrimaryButton(stringResource(Res.string.open_website)) {
+                                    uriHandler.openUri(MobiusEnvironment.current.website)
+                                }
                             }
                         }
                     }
-                } else {
                     items(current.workspaces, key = { it.id }) { workspace ->
-                        WorkspaceRow(workspace, onOpen = { onOpen(workspace.url) })
+                        WorkspaceRow(workspace, onOpen = { onOpen(workspace) })
                     }
                 }
             }
@@ -348,7 +383,8 @@ internal fun StartIntro() {
 
 /**
  * The start screen's sign-in part: the button, a link to sign in with another account than the one the
- * browser is signed in to, and below them why the user was signed out or sign-in failed.
+ * browser is signed in to, and below them why the user was signed out or sign-in failed. With
+ * [forSharedApp] it says that an app someone shared waits for the sign-in.
  */
 @Composable
 internal fun SignInSection(
@@ -357,8 +393,17 @@ internal fun SignInSection(
     error: AccountError?,
     onSignIn: () -> Unit,
     onUseDifferentAccount: () -> Unit,
+    forSharedApp: Boolean = false,
 ) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (forSharedApp) {
+            Text(
+                text = stringResource(Res.string.sign_in_for_shared_app),
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+        }
         StartButton(stringResource(Res.string.sign_in), loading = signingIn, onClick = onSignIn)
         TextButton(onClick = onUseDifferentAccount, enabled = !signingIn) {
             Text(stringResource(Res.string.use_different_account), color = DimText)
