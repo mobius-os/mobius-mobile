@@ -4,6 +4,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -50,9 +51,25 @@ class SharedAppTest {
     fun aSharedAppWaitsUntilItIsDone() {
         SharedApp.open("https://www.mobius.you/store/pages")
         SharedApp.open("https://www.mobius.you/dashboard")
-        assertEquals("pages", SharedApp.listing.value)
+        assertEquals("pages", SharedApp.link.value?.listing)
         SharedApp.done()
-        assertNull(SharedApp.listing.value)
+        assertNull(SharedApp.link.value)
+    }
+
+    @Test
+    fun theSameLinkTappedAgainIsANewOne() {
+        SharedApp.open("https://www.mobius.you/store/pages")
+        val first = SharedApp.link.value
+        SharedApp.open("https://www.mobius.you/store/pages")
+        assertNotEquals(first, SharedApp.link.value)
+    }
+
+    @Test
+    fun aSharedAppOpensOnlyInARunningWorkspaceOfTheUsersOwn() {
+        assertTrue(Workspace("a", "Mine", "https://a.example").canOpenSharedApp)
+        assertTrue(Workspace("b", "Linked", "https://b.example", kind = "linked").canOpenSharedApp)
+        assertFalse(Workspace("c", "Theirs", "https://c.example", kind = "shared").canOpenSharedApp)
+        assertFalse(Workspace("d", "New", "https://d.example", "starting").canOpenSharedApp)
     }
 
     @Test

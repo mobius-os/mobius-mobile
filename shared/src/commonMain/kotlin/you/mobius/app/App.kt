@@ -101,7 +101,7 @@ fun App() {
         // Not while a deletion may have happened: the workspace list first asks the server, which wipes if so.
         var openedUrl by rememberSaveable {
             mutableStateOf(
-                account.lastWorkspace.takeUnless { account.deletionPending || SharedApp.listing.value != null },
+                account.lastWorkspace.takeUnless { account.deletionPending || SharedApp.link.value != null },
             )
         }
         // A page inside the opened workspace to start on instead of its own address.
@@ -131,20 +131,27 @@ fun App() {
 
         // An app someone shared opens on its App Store page in the user's workspace: straight away if they
         // have one running, else in the one they pick from the list. Signed out, it waits for the sign-in.
-        val sharedApp by SharedApp.listing.collectAsState()
-        val openSharedApp = { workspace: String, listing: String ->
+        val sharedApp by SharedApp.link.collectAsState()
+        // Whether it waits for the user: the app looked, and couldn't open it by itself.
+        var sharedAppAsks by remember { mutableStateOf(false) }
+        val openSharedApp = { workspace: String, link: SharedAppLink ->
             SharedApp.done()
             sharedOpenings++
-            openWorkspace(workspace, storePage(workspace, listing))
+            openWorkspace(workspace, storePage(workspace, link.listing))
         }
         val signedIn = accountState is AccountState.SignedIn
         LaunchedEffect(sharedApp, signedIn, deleting) {
-            val listing = sharedApp ?: return@LaunchedEffect
+            sharedAppAsks = false
+            val link = sharedApp ?: return@LaunchedEffect
             if (!signedIn || deleting) return@LaunchedEffect
-            val running = (account.loadWorkspaces() as? WorkspacesResult.Loaded)?.workspaces
-                ?.filter { it.isOwn && it.status == STATUS_RUNNING }
-            val only = running?.singleOrNull()
-            if (only != null) openSharedApp(only.url, listing) else openWorkspace(null, null)
+            val only = (account.loadWorkspaces() as? WorkspacesResult.Loaded)?.workspaces
+                ?.filter { it.canOpenSharedApp }?.singleOrNull()
+            if (only != null) {
+                openSharedApp(only.url, link)
+            } else {
+                sharedAppAsks = true
+                openWorkspace(null, null)
+            }
         }
 
         val currentDeleteStep = deleteStep
@@ -162,16 +169,17 @@ fun App() {
                 is AccountState.SignedIn -> WorkspacesScreen(
                     profile = state.profile,
                     loadWorkspaces = account::loadWorkspaces,
-                    sharedApp = sharedApp,
+                    sharedApp = sharedApp?.takeIf { sharedAppAsks },
                     onOpen = { workspace ->
-                        val listing = sharedApp
-                        if (listing != null && workspace.isOwn) {
-                            openSharedApp(workspace.url, listing)
+                        val link = sharedApp
+                        if (link != null && workspace.canOpenSharedApp) {
+                            openSharedApp(workspace.url, link)
                         } else {
+                            SharedApp.done()
                             openWorkspace(workspace.url, null)
                         }
                     },
-                    onSetUpForSharedApp = SharedApp::done,
+                    onSharedAppDone = SharedApp::done,
                     onSignOut = {
                         SharedApp.done()
                         scope.launch { account.signOut() }

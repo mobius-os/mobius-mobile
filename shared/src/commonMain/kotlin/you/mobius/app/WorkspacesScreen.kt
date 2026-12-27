@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
@@ -60,8 +61,10 @@ import you.mobius.app.resources.error_other_account_deleted
 import you.mobius.app.resources.error_sign_in_denied
 import you.mobius.app.resources.error_sign_in_failed
 import you.mobius.app.resources.error_workspaces_failed
+import you.mobius.app.resources.not_now
 import you.mobius.app.resources.open_website
 import you.mobius.app.resources.shared_app_needs_own
+import you.mobius.app.resources.shared_app_not_running
 import you.mobius.app.resources.shared_app_set_up
 import you.mobius.app.resources.sign_in
 import you.mobius.app.resources.sign_in_for_shared_app
@@ -90,8 +93,8 @@ internal val Danger = Color(0xFFFF6B6B)
 
 /**
  * The signed-in account's workspaces, loaded again each time the screen opens. With [sharedApp], the
- * listing of an app someone shared, the user picks where to open it, or sets up a Möbius for it in the
- * browser ([onSetUpForSharedApp]) if none is their own.
+ * user picks where to open it, or sets up a Möbius for it in the browser if none is their own.
+ * [onSharedAppDone]: the browser has it, or the user went on without it.
  */
 @Composable
 internal fun WorkspacesScreen(
@@ -100,16 +103,18 @@ internal fun WorkspacesScreen(
     onOpen: (Workspace) -> Unit,
     onSignOut: () -> Unit,
     onDeleteAccount: () -> Unit,
-    sharedApp: String? = null,
-    onSetUpForSharedApp: () -> Unit = {},
+    sharedApp: SharedAppLink? = null,
+    onSharedAppDone: () -> Unit = {},
 ) {
     var result by remember { mutableStateOf<WorkspacesResult?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(attempt) {
-        result = null
+    LaunchedEffect(attempt, sharedApp) {
+        if (result !is WorkspacesResult.Loaded) result = null
         result = loadWorkspaces()
     }
-    val noneOfTheirOwn = (result as? WorkspacesResult.Loaded)?.workspaces?.none { it.isOwn } == true
+    // The user picks where a shared app opens, if anywhere can open it.
+    val choosing = sharedApp != null &&
+        (result as? WorkspacesResult.Loaded)?.workspaces?.any { it.canOpenSharedApp } == true
 
     Column(
         modifier = Modifier
@@ -139,15 +144,17 @@ internal fun WorkspacesScreen(
             ) {
                 Text(
                     text = stringResource(
-                        if (sharedApp != null && !noneOfTheirOwn) {
-                            Res.string.workspaces_shared_app
-                        } else {
-                            Res.string.workspaces_subtitle
-                        },
+                        if (choosing) Res.string.workspaces_shared_app else Res.string.workspaces_subtitle,
                     ),
                     color = Color.Gray,
                     fontSize = 14.sp,
+                    modifier = Modifier.weight(1f),
                 )
+                if (choosing) {
+                    TextButton(onClick = onSharedAppDone) {
+                        Text(stringResource(Res.string.not_now), color = Color.White)
+                    }
+                }
             }
         }
         LazyColumn(Modifier.fillMaxSize()) {
@@ -163,20 +170,31 @@ internal fun WorkspacesScreen(
                 }
 
                 is WorkspacesResult.Loaded -> {
-                    if (sharedApp != null && noneOfTheirOwn) {
+                    if (sharedApp != null && !choosing) {
+                        val hasOwn = current.workspaces.any { it.isOwn }
                         item {
                             val uriHandler = LocalUriHandler.current
                             Centered {
                                 Text(
-                                    stringResource(Res.string.shared_app_needs_own),
+                                    stringResource(
+                                        if (hasOwn) {
+                                            Res.string.shared_app_not_running
+                                        } else {
+                                            Res.string.shared_app_needs_own
+                                        },
+                                    ),
                                     color = Color.White,
                                     fontSize = 18.sp,
                                     textAlign = TextAlign.Center,
                                 )
                                 Spacer(Modifier.height(16.dp))
-                                PrimaryButton(stringResource(Res.string.shared_app_set_up)) {
-                                    uriHandler.openUri(sharedAppSetupPage(sharedApp))
-                                    onSetUpForSharedApp()
+                                if (hasOwn) {
+                                    PrimaryButton(stringResource(Res.string.try_again)) { attempt++ }
+                                } else {
+                                    PrimaryButton(stringResource(Res.string.shared_app_set_up)) {
+                                        uriHandler.openUri(sharedAppSetupPage(sharedApp.listing))
+                                        onSharedAppDone()
+                                    }
                                 }
                             }
                         }
@@ -193,7 +211,11 @@ internal fun WorkspacesScreen(
                         }
                     }
                     items(current.workspaces, key = { it.id }) { workspace ->
-                        WorkspaceRow(workspace, onOpen = { onOpen(workspace) })
+                        WorkspaceRow(
+                            workspace,
+                            enabled = !choosing || workspace.canOpenSharedApp,
+                            onOpen = { onOpen(workspace) },
+                        )
                     }
                 }
             }
@@ -242,14 +264,15 @@ private fun PrimaryButton(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun WorkspaceRow(workspace: Workspace, onOpen: () -> Unit) {
+private fun WorkspaceRow(workspace: Workspace, enabled: Boolean, onOpen: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
+            .alpha(if (enabled) 1f else 0.4f)
             .clip(RoundedCornerShape(16.dp))
             .border(1.dp, Accent.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
-            .clickable(onClick = onOpen)
+            .clickable(enabled = enabled, onClick = onOpen)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

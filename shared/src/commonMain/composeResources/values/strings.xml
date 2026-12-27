@@ -29,8 +29,12 @@
     <string name="open_website">Open mobius.you</string>
     <!-- In place of the subtitle when the user opened a link to an app someone shared -->
     <string name="workspaces_shared_app">Choose where to open the app you were sent</string>
+    <!-- Goes on without it -->
+    <string name="not_now">Not now</string>
     <!-- The same, for a user without a Möbius of their own; the button continues on mobius.you -->
-    <string name="shared_app_needs_own">The app you were sent runs in your own Möbius, and you don't have one yet.</string>
+    <string name="shared_app_needs_own">The app you were sent runs in your own Möbius, and you don't have one ready yet.</string>
+    <!-- The same, for a user whose own Möbius is starting, stopped or failed; the button looks again -->
+    <string name="shared_app_not_running">The app you were sent opens in your own Möbius, which isn't running right now.</string>
     <string name="shared_app_set_up">Set up your Möbius</string>
     <string name="sign_out">Sign out</string>
     <string name="delete_account">Delete account</string>
