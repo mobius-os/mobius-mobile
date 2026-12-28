@@ -88,15 +88,19 @@ and, as `*_medium.png`, 1206×2622 for the App Store, plus Play's 1024×500 feat
   changes, or before a release, so the store pages show the app as it is:
 
   ```
-  ./gradlew captureWebScreens                      # both platforms
-  ./gradlew captureWebScreens -Pplatform=android   # or -Pplatform=ios
+  ./gradlew captureWebScreens -Pplatform=android
+  ./gradlew captureWebScreens                      # both platforms; or -Pplatform=ios
   ```
 
   This relaunches the app on each device, taps through to each screen, captures and crops it, and then updates the
-  store screenshots. Before running it:
+  store screenshots. iOS is switched off for now: its tap positions and crop are from before the side menu changed, so
+  the script stops before capturing anything. Measure them again and set `IOS_POSITIONS_CURRENT=true` in the script.
+
+  Before running it:
 
   - Start an Android emulator (1080×2400) and an iPhone 17 simulator, both with the app installed and signed in to a
-    workspace that has a "Habit tracker" chat and the App Store pinned in its side menu.
+    workspace that has a "Habit tracker" chat and the App Store pinned in its side menu. Use a workspace with **only
+    sample chats**: the menu capture shows every recent chat title, and it goes into the store listings.
   - Install [AXe](https://github.com/cameroncooke/AXe), which taps in the iOS simulator:
     `brew install cameroncooke/axe/axe`.
 
@@ -104,6 +108,10 @@ and, as `*_medium.png`, 1206×2622 for the App Store, plus Play's 1024×500 feat
   capture lands on the wrong screen: update the positions at the top of
   [capture-web-screens.sh](./scripts/capture-web-screens.sh). If a page is still loading in a capture, give it more
   time, e.g. `LOAD_WAIT=12 PAGE_WAIT=6 ./gradlew captureWebScreens`.
+
+  Two of the current iOS captures are edited by hand, and a new capture overwrites them: `ios_workspace_menu.png` has
+  sample chat titles instead of real ones, and `ios_workspace_store.png` has no "App Store" title in its header. Remove
+  that title again after each capture, until the store is renamed in the workspace.
 
 Look through the images in [/fastlane](./fastlane) before committing them.
 

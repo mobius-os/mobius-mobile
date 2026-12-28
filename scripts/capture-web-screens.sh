@@ -7,9 +7,15 @@
 # Usage: ./gradlew captureWebScreens [-Pplatform=android|ios]
 #    or: scripts/capture-web-screens.sh [android|ios|all]   (default: all)
 #
-# Before running: the app is installed and signed in on both devices, with a workspace that has the
-# "Habit tracker" chat and the pinned App Store. Needs adb (Android SDK) and AXe
+# Before running: the app is installed and signed in on both devices, with a workspace that has only
+# sample chats, among them "Habit tracker", and the pinned App Store. The menu capture shows every
+# recent chat title as it is, and it goes into the store listings. Needs adb (Android SDK) and AXe
 # (`brew install cameroncooke/axe/axe`).
+#
+# After running for iOS: remove the "App Store" title from the header of ios_workspace_store.png again,
+# until the store is renamed in the workspace. The captures overwrite the edited images.
+#
+# iOS is switched off for now, see IOS_POSITIONS_CURRENT.
 #
 # The taps are fixed positions for the devices below (Pixel-size emulator 1080x2400, iPhone 17). On
 # another device, or when the side menu's order changes, update the positions: take a screenshot,
@@ -35,6 +41,10 @@ ANDROID_HABIT_TRACKER="300 1564"
 ANDROID_APP_STORE="318 702"
 ANDROID_SPOTLIGHT_PAUSE="776 634"
 ANDROID_SPOTLIGHT_FIRST="304 634"
+
+# The iOS positions and crop below are from before the side menu changed: they would open another chat
+# and another app. Measure them again in a workspace with only sample chats, then set this to true.
+IOS_POSITIONS_CURRENT=false
 
 # iOS, in points. The web view only reacts to a physical touch down and up.
 IOS_UDID="${IOS_UDID:-$(xcrun simctl list devices booted | grep -m1 -o '[0-9A-F-]\{36\}' || true)}"
@@ -115,6 +125,15 @@ capture_android() {
   android_capture store
 }
 
+check_ios() {
+  if [ "$IOS_POSITIONS_CURRENT" != true ]; then
+    echo "The iOS tap positions and crop in $0 are out of date and could capture private chats." >&2
+    echo "Measure them again and set IOS_POSITIONS_CURRENT=true. Nothing was captured." >&2
+    echo "Android alone still works: pass android, or -Pplatform=android with Gradle." >&2
+    exit 1
+  fi
+}
+
 capture_ios() {
   [ -n "$IOS_UDID" ] || { echo "No booted iOS simulator" >&2; exit 1; }
   xcrun simctl terminate "$IOS_UDID" "$APP_ID" 2>/dev/null || true
@@ -134,8 +153,8 @@ capture_ios() {
 
 case "${1:-all}" in
   android) capture_android ;;
-  ios) capture_ios ;;
-  all) capture_android; capture_ios ;;
+  ios) check_ios; capture_ios ;;
+  all) check_ios; capture_android; capture_ios ;;
   *) echo "Usage: $0 [android|ios|all]" >&2; exit 1 ;;
 esac
 
