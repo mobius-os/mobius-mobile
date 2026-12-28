@@ -15,6 +15,9 @@ internal const val STOP_LOCATION = "stopLocation"
 /** The `signOut` message: the page signed out, so the app signs out too and shows its start screen. */
 internal const val SIGN_OUT = "signOut"
 
+/** The `openAiSharing` message: the user wants to see, or take back, their answer on [AiConsentScreen]. */
+internal const val OPEN_AI_SHARING = "openAiSharing"
+
 /** The page function [locationDeliveryScript] calls; it's only there while the page listens. */
 private const val DELIVER_LOCATION = "__mobiusDeliverLocation"
 
@@ -40,6 +43,10 @@ private const val DELIVER_LOCATION = "__mobiusDeliverLocation"
  *
  * // Call when the user signs out: the app signs out too and closes the workspace for its start screen.
  * await MobiusNative.signOut()
+ *
+ * // Only where the app asks for consent to AI data sharing (iOS): shows that screen in place of the
+ * // workspace, for a row in its settings. The page is loaded again if the user keeps sharing.
+ * await MobiusNative.openAiSharing?.()
  *
  * // Shared folders. pickFolder shows the system folder picker and resolves with { id, name, mode },
  * // or null if cancelled; the app can open the folder again by its id, also after a restart, until
@@ -69,9 +76,9 @@ private const val DELIVER_LOCATION = "__mobiusDeliverLocation"
  * The user stopping location in the app (by leaving the workspace) ends tracking too.
  *
  * [post] is a JS expression for a function that sends a message type, with optional data, to the
- * app and returns a promise of the reply.
+ * app and returns a promise of the reply. Without [aiSharing] there's no `openAiSharing`.
  */
-internal fun bridgeScript(origin: String, post: String): String =
+internal fun bridgeScript(origin: String, post: String, aiSharing: Boolean = ASKS_AI_CONSENT): String =
     """
     (() => {
       if (location.origin !== ${jsString(origin)} || window.MobiusNative) return;
@@ -97,6 +104,7 @@ internal fun bridgeScript(origin: String, post: String): String =
         },
         stopLocation: () => post(${jsString(STOP_LOCATION)}),
         signOut: () => post(${jsString(SIGN_OUT)}),
+        ${if (aiSharing) "openAiSharing: () => post(${jsString(OPEN_AI_SHARING)})," else ""}
         pickFolder: (options = {}) => post(${jsString(PICK_FOLDER)}, {
           mode: options?.mode === ${jsString(EDIT_MODE)} ? ${jsString(EDIT_MODE)} : "read",
         }),

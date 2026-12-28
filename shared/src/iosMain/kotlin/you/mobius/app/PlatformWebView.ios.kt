@@ -90,6 +90,7 @@ actual fun PlatformWebView(
     firstPage: FirstPage,
     onWorkspaceLoaded: () -> Unit,
     onSignOut: () -> Unit,
+    onAiSharing: () -> Unit,
     onPageColor: (Color?) -> Unit,
     onBlockedPage: (BlockedPage) -> Unit,
     modifier: Modifier,
@@ -99,6 +100,7 @@ actual fun PlatformWebView(
     val pageColorReporter =
         remember(url) { originOf(url)?.let { PageColorReporter(it) { color -> pageColor = color } } }
     val currentOnSignOut by rememberUpdatedState(onSignOut)
+    val currentOnAiSharing by rememberUpdatedState(onAiSharing)
     val currentOnWorkspaceLoaded by rememberUpdatedState(onWorkspaceLoaded)
     val currentOnBlockedPage by rememberUpdatedState(onBlockedPage)
     // The web view holds its navigation delegate weakly, and a download its delegate.
@@ -115,7 +117,11 @@ actual fun PlatformWebView(
     val workspaceUi = remember(url) { WorkspaceUi(originOf(url)) { currentOnBlockedPage(BlockedPage(it)) } }
     // Gesture recognizers hold their target and delegate weakly too.
     val edgeSwipeBack = remember { EdgeSwipeBack() }
-    val nativeBridge = remember(url) { originOf(url)?.let { NativeBridge(it) { currentOnSignOut() } } }
+    val nativeBridge = remember(url) {
+        originOf(url)?.let {
+            NativeBridge(it, onSignOut = { currentOnSignOut() }, onAiSharing = { currentOnAiSharing() })
+        }
+    }
 
     LaunchedEffect(nativeBridge) {
         nativeBridge?.let { LocationBridge.deliverTo(it.origin, it::evaluateInPage) }
@@ -346,8 +352,11 @@ private class PageColorReporter(private val origin: String, private val onColor:
 private fun WKSecurityOrigin.asOrigin(): String = "$protocol://$host" + if (port != 0L) ":$port" else ""
 
 /** Adds `window.MobiusNative` (see [bridgeScript]) to the pages of [origin], and only to those. */
-private class NativeBridge(val origin: String, private val onSignOut: () -> Unit) :
-    NSObject(),
+private class NativeBridge(
+    val origin: String,
+    private val onSignOut: () -> Unit,
+    private val onAiSharing: () -> Unit,
+) : NSObject(),
     WKScriptMessageHandlerWithReplyProtocol {
     private var webView: WKWebView? = null
     private val filePicker = FilePicker()
@@ -435,6 +444,11 @@ private class NativeBridge(val origin: String, private val onSignOut: () -> Unit
             SIGN_OUT -> {
                 respond("null")
                 onSignOut()
+            }
+
+            OPEN_AI_SHARING -> {
+                respond("null")
+                onAiSharing()
             }
 
             PICK_FILES -> {

@@ -59,6 +59,7 @@ fun WebContainer(
     firstPage: FirstPage,
     onWorkspaceLoaded: () -> Unit,
     onSignOut: () -> Unit,
+    onAiSharing: () -> Unit,
     onLeave: () -> Unit,
 ) {
     // Behind the system bars, so they take the page's color (its theme-color) rather than black.
@@ -69,6 +70,7 @@ fun WebContainer(
         firstPage = firstPage,
         onWorkspaceLoaded = onWorkspaceLoaded,
         onSignOut = onSignOut,
+        onAiSharing = onAiSharing,
         onPageColor = { pageColor = it },
         onBlockedPage = { blockedPage = it },
         modifier = Modifier
@@ -146,7 +148,8 @@ internal fun WorkspaceRefusedDialog(
 
 /**
  * Back goes back a page within the workspace; there's no way back from it to the workspaces.
- * [onSignOut] runs when the page calls `MobiusNative.signOut()`. [url]'s site gets the bridge; the
+ * [onSignOut] runs when the page calls `MobiusNative.signOut()`, and [onAiSharing] when it calls
+ * `MobiusNative.openAiSharing()` (iOS only, see [ASKS_AI_CONSENT]). [url]'s site gets the bridge; the
  * web view loads [firstPage], which may be a sign-in step on another site that ends on [url].
  * [onWorkspaceLoaded] runs each time a page of [url]'s site has loaded. [onPageColor] gets the
  * page's `theme-color` (see [parseCssColor]) whenever it changes, or null when it has none.
@@ -159,6 +162,7 @@ expect fun PlatformWebView(
     firstPage: FirstPage,
     onWorkspaceLoaded: () -> Unit,
     onSignOut: () -> Unit,
+    onAiSharing: () -> Unit,
     onPageColor: (Color?) -> Unit,
     onBlockedPage: (BlockedPage) -> Unit,
     modifier: Modifier,
