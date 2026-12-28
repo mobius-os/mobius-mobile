@@ -25,11 +25,15 @@ import org.robolectric.annotation.GraphicsMode
 /** The store being rendered, "android" or "ios", for [WebCapture]. */
 private val LocalStore = staticCompositionLocalOf { "android" }
 
-/** One store screenshot: the file name it's saved as, its caption, and the screen it shows. */
+/**
+ * One store screenshot: the file name it's saved as, its caption, and the screen it shows. [ios] is false
+ * for one the App Store listing leaves out.
+ */
 private class StoreShot(
     val name: String,
     val caption: String,
     val subcaption: String,
+    val ios: Boolean = true,
     val screen: @Composable () -> Unit,
 )
 
@@ -64,7 +68,8 @@ private val Shots = listOf(
     StoreShot("4_menu", "All in one place", "Chats, apps and projects, a tap away") {
         WebCapture("workspace_menu.png")
     },
-    StoreShot("5_store", "Discover new apps", "Give your agent new abilities in a tap") {
+    // Not for iOS until the workspace's App Store has another name.
+    StoreShot("5_store", "Discover new apps", "Give your agent new abilities in a tap", ios = false) {
         WebCapture("workspace_store.png")
     },
     StoreShot("6_files", "Bring your files along", "Upload new ones or pick a recent file") {
@@ -100,12 +105,13 @@ private fun WebCapture(name: String) {
             ?: StoreShot::class.java.getResourceAsStream("/store/android_$name")!!
         resource.use(BitmapFactory::decodeStream).asImageBitmap()
     }
-    // Full width, at the bottom: a capture shorter than the screen (iOS) leaves black above it, like a status bar.
+    // Full width. The iOS capture is shorter than the screen, because the home indicator is cropped off, so it
+    // starts right under the status bar and leaves black at the bottom. The Android one fills the screen.
     Image(
         bitmap = bitmap,
         contentDescription = null,
         contentScale = ContentScale.FillWidth,
-        alignment = Alignment.BottomCenter,
+        alignment = if (store == "ios") Alignment.TopCenter else Alignment.BottomCenter,
         modifier = Modifier.fillMaxSize().background(Color.Black),
     )
 }
@@ -125,10 +131,15 @@ class StoreScreenshots {
     @Config(qualifiers = "w360dp-h640dp-xxhdpi")
     fun android() = captureAll("android")
 
-    /** 1290×2796, the 6.9" iPhone size App Store Connect requires. */
+    /** 1290×2796, the large iPhone size (6.9"). */
     @Test
     @Config(qualifiers = "w430dp-h932dp-xxhdpi")
     fun ios() = captureAll("ios")
+
+    /** 1206×2622, the medium iPhone size (6.3"), which App Store Connect lists as the required one. */
+    @Test
+    @Config(qualifiers = "w402dp-h874dp-xxhdpi")
+    fun iosMedium() = captureAll("ios", suffix = "_medium")
 
     /** 1024×500. */
     @Test
@@ -139,11 +150,11 @@ class StoreScreenshots {
         }
     }
 
-    private fun captureAll(store: String) {
-        for (shot in Shots) {
-            captureRoboImage("${roborazziSystemPropertyOutputDirectory()}/${store}_${shot.name}.png") {
+    private fun captureAll(store: String, suffix: String = "") {
+        for (shot in Shots.filter { store != "ios" || it.ios }) {
+            captureRoboImage("${roborazziSystemPropertyOutputDirectory()}/${store}_${shot.name}$suffix.png") {
                 CompositionLocalProvider(LocalStore provides store) {
-                    MobiusTheme { StoreFrame(shot.caption, shot.subcaption, shot.screen) }
+                    MobiusTheme { StoreFrame(shot.caption, shot.subcaption, aluminum = store == "ios", shot.screen) }
                 }
             }
         }

@@ -7,9 +7,15 @@
 # Usage: ./gradlew captureWebScreens [-Pplatform=android|ios]
 #    or: scripts/capture-web-screens.sh [android|ios|all]   (default: all)
 #
-# Before running: the app is installed and signed in on both devices, with a workspace that has the
-# "Habit tracker" chat and the pinned App Store. Needs adb (Android SDK) and AXe
+# Before running: the app is installed and signed in on both devices, with a workspace that has only
+# sample chats, among them "Habit tracker", and the pinned App Store. The menu capture shows every
+# recent chat title as it is, and it goes into the store listings. Needs adb (Android SDK) and AXe
 # (`brew install cameroncooke/axe/axe`).
+#
+# After running for iOS: remove the "App Store" title from the header of ios_workspace_store.png again,
+# until the store is renamed in the workspace. The captures overwrite the edited images.
+#
+# Both platforms are switched off for now, see ANDROID_POSITIONS_CURRENT and IOS_POSITIONS_CURRENT.
 #
 # The taps are fixed positions for the devices below (Pixel-size emulator 1080x2400, iPhone 17). On
 # another device, or when the side menu's order changes, update the positions: take a screenshot,
@@ -28,6 +34,12 @@ WORKSPACE_HOST="${WORKSPACE_HOST:-mobius-production-cb07.up.railway.app}"
 LOAD_WAIT="${LOAD_WAIT:-8}"  # seconds for the app and workspace to load after a launch
 PAGE_WAIT="${PAGE_WAIT:-4}"  # seconds for a page to load after a tap
 MENU_WAIT=2
+
+# The Android and iOS positions and the iOS crop below are from before the side menu changed: they would
+# open another chat and miss the App Store. Measure a platform's again in a workspace with only sample
+# chats, then set its value to true.
+ANDROID_POSITIONS_CURRENT=false
+IOS_POSITIONS_CURRENT=false
 
 # Android, in pixels.
 ANDROID_LOGO="156 120"
@@ -96,6 +108,15 @@ ios_capture() {
   echo "ios_workspace_$1.png"
 }
 
+# Stops unless the variable named $1 is true.
+check_positions() {
+  if [ "${!1}" != true ]; then
+    echo "The tap positions in $0 are out of date and could capture private chats." >&2
+    echo "Nothing was captured. See the note at $1 in the script for what to measure again." >&2
+    exit 1
+  fi
+}
+
 # Relaunches the app so the workspace opens with the side menu closed, then: the chat, the menu,
 # and the App Store, which is opened from the menu. Its spotlight carousel is paused on the first story.
 capture_android() {
@@ -133,9 +154,14 @@ capture_ios() {
 }
 
 case "${1:-all}" in
-  android) capture_android ;;
-  ios) capture_ios ;;
-  all) capture_android; capture_ios ;;
+  android) check_positions ANDROID_POSITIONS_CURRENT; capture_android ;;
+  ios) check_positions IOS_POSITIONS_CURRENT; capture_ios ;;
+  all)
+    check_positions ANDROID_POSITIONS_CURRENT
+    check_positions IOS_POSITIONS_CURRENT
+    capture_android
+    capture_ios
+    ;;
   *) echo "Usage: $0 [android|ios|all]" >&2; exit 1 ;;
 esac
 
