@@ -76,7 +76,7 @@ fun App() {
         // Set once the user put off the AI data sharing answer. Also at launch while a deletion may have
         // happened: the workspace list must ask the server first (see below).
         var consentPutOff by rememberSaveable { mutableStateOf(account.deletionPending) }
-        // The AI data sharing screen, opened from the account menu.
+        // The AI data sharing screen, opened from the account menu or the workspace's settings.
         var consentOpened by rememberSaveable { mutableStateOf(false) }
         val signIn: (forceLogin: Boolean) -> Unit = { forceLogin ->
             signingIn = true
@@ -220,6 +220,7 @@ fun App() {
                             openWorkspace(null, null)
                             scope.launch { account.signOut() }
                         },
+                        onAiSharing = { consentOpened = true },
                         onLeave = { openWorkspace(null, null) },
                     )
                 }

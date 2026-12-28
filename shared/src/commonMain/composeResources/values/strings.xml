@@ -36,7 +36,8 @@
     <!-- A workspace whose Möbius is switched to another mobius.you, such as production in the staging app -->
     <string name="status_other_environment">Other environment</string>
 
-    <!-- AI data sharing screen (iOS): asks before the first workspace opens, and opens from the account menu.
+    <!-- AI data sharing screen (iOS): asks before the first workspace opens, and opens from the account menu
+         or a workspace's settings (MobiusNative.openAiSharing).
          When it names more data or companies, everyone must be asked again: see AI_CONSENT_KEY. -->
     <string name="ai_consent_title">Your workspace shares data with AI companies</string>
     <string name="ai_consent_intro">The AI in your workspace runs on models from other companies. To answer you, your workspace sends them personal data.</string>
@@ -46,7 +47,7 @@
     <string name="ai_consent_who">The company whose model you use: Anthropic (Claude), OpenAI (Codex) or Google (Gemini).</string>
     <string name="ai_consent_who_hosted">Models hosted by Möbius: OpenRouter and the company that runs the model.</string>
     <string name="ai_consent_who_other">Any other AI provider you add to your workspace yourself.</string>
-    <string name="ai_consent_change">Your workspaces open once you agree. You can change your mind at any time in the account menu, under AI data sharing.</string>
+    <string name="ai_consent_change">Your workspaces open once you agree. To change your mind later, open AI data sharing in the account menu, next to the list of your workspaces. To get back to that list from an open workspace, sign out in its Settings, then sign in again.</string>
     <string name="ai_consent_stop_effect">You agreed to this. If you stop, this phone no longer opens your workspaces until you agree again. Anything already running in a workspace, such as a scheduled task, goes on until you turn it off there.</string>
     <string name="ai_consent_agree">Agree and continue</string>
     <string name="ai_consent_not_now">Not now</string>

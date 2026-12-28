@@ -82,6 +82,13 @@ class SharedCommonTest {
     }
 
     @Test
+    fun pagesCanOpenAiSharingOnlyWhereTheAppAsksForConsent() {
+        val origin = "https://acme.example"
+        assertTrue("openAiSharing: () =>" in bridgeScript(origin, "post", aiSharing = true))
+        assertFalse("openAiSharing" in bridgeScript(origin, "post", aiSharing = false))
+    }
+
+    @Test
     fun locationOptionsFallBackToDefaultsAndLimits() {
         assertEquals(LocationOptions(), locationOptions(null, null, null))
         assertEquals(LocationOptions(true, 1_000, 0.0), locationOptions(true, 5.0, -3.0))
