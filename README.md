@@ -73,7 +73,7 @@ Use the run button in your IDE's editor gutter, or run tests using Gradle tasks:
 
 The Play Store and App Store screenshots in [/fastlane](./fastlane) are generated, not drawn by hand. Each one is a
 screen of the app in a phone frame with a caption, at the sizes the stores require (1080×1920 for Play, 1290×2796
-for the App Store, plus Play's 1024×500 feature graphic). They're listed in
+and, as `*_medium.png`, 1206×2622 for the App Store, plus Play's 1024×500 feature graphic). They're listed in
 [StoreScreenshots.kt](./shared/src/androidHostTest/kotlin/you/mobius/app/StoreScreenshots.kt).
 
 - **Native screens** (start, workspaces, files) are rendered from the Compose code, so they're always up to date:

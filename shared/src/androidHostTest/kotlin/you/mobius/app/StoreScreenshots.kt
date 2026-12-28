@@ -125,10 +125,15 @@ class StoreScreenshots {
     @Config(qualifiers = "w360dp-h640dp-xxhdpi")
     fun android() = captureAll("android")
 
-    /** 1290×2796, the 6.9" iPhone size App Store Connect requires. */
+    /** 1290×2796, the large iPhone size (6.9"). */
     @Test
     @Config(qualifiers = "w430dp-h932dp-xxhdpi")
     fun ios() = captureAll("ios")
+
+    /** 1206×2622, the medium iPhone size (6.3"), which App Store Connect lists as the required one. */
+    @Test
+    @Config(qualifiers = "w402dp-h874dp-xxhdpi")
+    fun iosMedium() = captureAll("ios", suffix = "_medium")
 
     /** 1024×500. */
     @Test
@@ -139,11 +144,11 @@ class StoreScreenshots {
         }
     }
 
-    private fun captureAll(store: String) {
+    private fun captureAll(store: String, suffix: String = "") {
         for (shot in Shots) {
-            captureRoboImage("${roborazziSystemPropertyOutputDirectory()}/${store}_${shot.name}.png") {
+            captureRoboImage("${roborazziSystemPropertyOutputDirectory()}/${store}_${shot.name}$suffix.png") {
                 CompositionLocalProvider(LocalStore provides store) {
-                    MobiusTheme { StoreFrame(shot.caption, shot.subcaption, shot.screen) }
+                    MobiusTheme { StoreFrame(shot.caption, shot.subcaption, aluminum = store == "ios", shot.screen) }
                 }
             }
         }
