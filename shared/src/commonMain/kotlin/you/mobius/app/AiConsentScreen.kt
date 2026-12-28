@@ -1,5 +1,6 @@
 package you.mobius.app
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,6 +17,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -49,12 +53,14 @@ internal fun AccountState.SignedIn.asksAiConsent(opening: Boolean, putOff: Boole
 
 /**
  * Says what a workspace shares with AI companies, and which. Without the user's permission
- * ([agreed] is false) it asks for it; [onRefuse] then means not now. Opened again from the account
- * menu once they agreed, it lets them take that back, also with [onRefuse].
+ * ([agreed] is false) it asks for it; [onRefuse] then means not now. Opened again once they agreed,
+ * from the account menu or a workspace's settings (`MobiusNative.openAiSharing()`), it lets them take
+ * that back, also with [onRefuse].
  */
 @Composable
 internal fun AiConsentScreen(agreed: Boolean, onAgree: () -> Unit, onRefuse: () -> Unit, onDone: () -> Unit) {
     val uriHandler = LocalUriHandler.current
+    val scroll = rememberScrollState()
     SystemBackHandler(if (agreed) onDone else onRefuse)
     Column(
         modifier = Modifier
@@ -63,7 +69,7 @@ internal fun AiConsentScreen(agreed: Boolean, onAgree: () -> Unit, onRefuse: () 
             .windowInsetsPadding(WindowInsets.screenInsets)
             .padding(horizontal = 24.dp, vertical = 16.dp),
     ) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1f).fadeWhileMoreBelow(scroll).verticalScroll(scroll)) {
             Title(stringResource(Res.string.ai_consent_title))
             Paragraph(stringResource(Res.string.ai_consent_intro))
             Heading(stringResource(Res.string.ai_consent_what_title))
@@ -93,6 +99,19 @@ internal fun AiConsentScreen(agreed: Boolean, onAgree: () -> Unit, onRefuse: () 
                 fontSize = 16.sp,
             )
         }
+    }
+}
+
+/**
+ * Fades the bottom edge into the black background while [scroll] has more below. Otherwise the text can
+ * end neatly above the buttons, and nothing says that more follows, such as the privacy policy link.
+ */
+private fun Modifier.fadeWhileMoreBelow(scroll: ScrollState) = drawWithContent {
+    drawContent()
+    if (scroll.canScrollForward) {
+        val top = size.height - 64.dp.toPx()
+        val fade = Brush.verticalGradient(listOf(Color.Transparent, Color.Black), startY = top, endY = size.height)
+        drawRect(fade, topLeft = Offset(0f, top))
     }
 }
 
