@@ -88,13 +88,14 @@ and, as `*_medium.png`, 1206×2622 for the App Store, plus Play's 1024×500 feat
   changes, or before a release, so the store pages show the app as it is:
 
   ```
-  ./gradlew captureWebScreens -Pplatform=android
-  ./gradlew captureWebScreens                      # both platforms; or -Pplatform=ios
+  ./gradlew captureWebScreens                      # both platforms
+  ./gradlew captureWebScreens -Pplatform=android   # or -Pplatform=ios
   ```
 
   This relaunches the app on each device, taps through to each screen, captures and crops it, and then updates the
-  store screenshots. iOS is switched off for now: its tap positions and crop are from before the side menu changed, so
-  the script stops before capturing anything. Measure them again and set `IOS_POSITIONS_CURRENT=true` in the script.
+  store screenshots. **Both platforms are switched off for now:** the tap positions and the iOS crop are from before
+  the side menu changed, so the script stops before capturing anything. Measure a platform's positions again, then set
+  `ANDROID_POSITIONS_CURRENT` or `IOS_POSITIONS_CURRENT` to `true` in the script.
 
   Before running it:
 

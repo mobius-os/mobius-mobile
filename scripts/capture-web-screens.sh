@@ -15,7 +15,7 @@
 # After running for iOS: remove the "App Store" title from the header of ios_workspace_store.png again,
 # until the store is renamed in the workspace. The captures overwrite the edited images.
 #
-# iOS is switched off for now, see IOS_POSITIONS_CURRENT.
+# Both platforms are switched off for now, see ANDROID_POSITIONS_CURRENT and IOS_POSITIONS_CURRENT.
 #
 # The taps are fixed positions for the devices below (Pixel-size emulator 1080x2400, iPhone 17). On
 # another device, or when the side menu's order changes, update the positions: take a screenshot,
@@ -35,16 +35,18 @@ LOAD_WAIT="${LOAD_WAIT:-8}"  # seconds for the app and workspace to load after a
 PAGE_WAIT="${PAGE_WAIT:-4}"  # seconds for a page to load after a tap
 MENU_WAIT=2
 
+# The Android and iOS positions and the iOS crop below are from before the side menu changed: they would
+# open another chat and miss the App Store. Measure a platform's again in a workspace with only sample
+# chats, then set its value to true.
+ANDROID_POSITIONS_CURRENT=false
+IOS_POSITIONS_CURRENT=false
+
 # Android, in pixels.
 ANDROID_LOGO="156 120"
 ANDROID_HABIT_TRACKER="300 1564"
 ANDROID_APP_STORE="318 702"
 ANDROID_SPOTLIGHT_PAUSE="776 634"
 ANDROID_SPOTLIGHT_FIRST="304 634"
-
-# The iOS positions and crop below are from before the side menu changed: they would open another chat
-# and another app. Measure them again in a workspace with only sample chats, then set this to true.
-IOS_POSITIONS_CURRENT=false
 
 # iOS, in points. The web view only reacts to a physical touch down and up.
 IOS_UDID="${IOS_UDID:-$(xcrun simctl list devices booted | grep -m1 -o '[0-9A-F-]\{36\}' || true)}"
@@ -106,6 +108,15 @@ ios_capture() {
   echo "ios_workspace_$1.png"
 }
 
+# Stops unless the variable named $1 is true.
+check_positions() {
+  if [ "${!1}" != true ]; then
+    echo "The tap positions in $0 are out of date and could capture private chats." >&2
+    echo "Nothing was captured. See the note at $1 in the script for what to measure again." >&2
+    exit 1
+  fi
+}
+
 # Relaunches the app so the workspace opens with the side menu closed, then: the chat, the menu,
 # and the App Store, which is opened from the menu. Its spotlight carousel is paused on the first story.
 capture_android() {
@@ -123,15 +134,6 @@ capture_android() {
   android_tap "$ANDROID_SPOTLIGHT_PAUSE"; sleep 1
   android_tap "$ANDROID_SPOTLIGHT_FIRST"; sleep "$MENU_WAIT"
   android_capture store
-}
-
-check_ios() {
-  if [ "$IOS_POSITIONS_CURRENT" != true ]; then
-    echo "The iOS tap positions and crop in $0 are out of date and could capture private chats." >&2
-    echo "Measure them again and set IOS_POSITIONS_CURRENT=true. Nothing was captured." >&2
-    echo "Android alone still works: pass android, or -Pplatform=android with Gradle." >&2
-    exit 1
-  fi
 }
 
 capture_ios() {
@@ -152,9 +154,14 @@ capture_ios() {
 }
 
 case "${1:-all}" in
-  android) capture_android ;;
-  ios) check_ios; capture_ios ;;
-  all) check_ios; capture_android; capture_ios ;;
+  android) check_positions ANDROID_POSITIONS_CURRENT; capture_android ;;
+  ios) check_positions IOS_POSITIONS_CURRENT; capture_ios ;;
+  all)
+    check_positions ANDROID_POSITIONS_CURRENT
+    check_positions IOS_POSITIONS_CURRENT
+    capture_android
+    capture_ios
+    ;;
   *) echo "Usage: $0 [android|ios|all]" >&2; exit 1 ;;
 esac
 
