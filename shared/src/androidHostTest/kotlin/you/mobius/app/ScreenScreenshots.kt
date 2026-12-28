@@ -39,6 +39,15 @@ class ScreenScreenshots {
     @Test
     fun updateWebView() = capture("update_webview") { UpdateWebViewScreen(Modifier.background(Color.Black)) }
 
+    @Test
+    fun aiConsent() = capture("ai_consent") { AiConsent(agreed = false) }
+
+    @Test
+    fun aiConsentGiven() = capture("ai_consent_given") { AiConsent(agreed = true) }
+
+    @Composable
+    private fun AiConsent(agreed: Boolean) = AiConsentScreen(agreed, onAgree = {}, onRefuse = {}, onDone = {})
+
     @Composable
     private fun DeleteAccount(step: DeleteAccountStep) =
         DeleteAccountScreen(step, onContinue = {}, onCancel = {}, onDone = {})

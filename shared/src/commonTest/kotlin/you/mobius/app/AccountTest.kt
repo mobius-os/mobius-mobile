@@ -551,6 +551,83 @@ class AccountTest {
         assertEquals(AuthRedirect.MissingCode, parseAuthRedirect("$redirectUri?result=other&state=s1", "s1"))
     }
 
+    // AI data sharing
+
+    /** Signed in as the account [id], as after launching the app. */
+    private fun consentAccount(store: MemoryStore, id: String = "acc_1", asksAiConsent: Boolean = true): Account {
+        store.putString("account_id", id)
+        return Account(
+            httpService(HttpStatusCode.NoContent),
+            MemoryTokenStore("saved-token"),
+            store,
+            asksAiConsent = asksAiConsent,
+        )
+    }
+
+    private val Account.needsAiConsent get() = assertIs<AccountState.SignedIn>(state.value).needsAiConsent
+
+    @Test
+    fun aiConsentIsAskedOnceAndCanBeTakenBack() {
+        val store = MemoryStore()
+        val account = consentAccount(store)
+        // Also someone who signed in before the app asked.
+        assertTrue(account.needsAiConsent)
+
+        account.agreeToAiSharing()
+        assertFalse(account.needsAiConsent)
+        assertFalse(consentAccount(store).needsAiConsent)
+
+        account.withdrawAiConsent()
+        assertTrue(account.needsAiConsent)
+        assertTrue(consentAccount(store).needsAiConsent)
+    }
+
+    @Test
+    fun aiConsentIsPerAccountAndOutlivesSigningOut() = runTest {
+        val store = MemoryStore()
+        val account = consentAccount(store)
+        account.agreeToAiSharing()
+        account.signOut()
+
+        assertTrue(consentAccount(store, "acc_2").needsAiConsent)
+        assertFalse(consentAccount(store, "acc_1").needsAiConsent)
+    }
+
+    @Test
+    fun signingInAsksForAiConsent() = runTest {
+        val account = Account(
+            FakeMobiusAccountService({ FakeServerConfig() }, latencyMillis = 0),
+            MemoryTokenStore(),
+            MemoryStore(),
+            asksAiConsent = true,
+        )
+        val sheet = FakeAuthSheet()
+        coroutineScope {
+            val signIn = async { account.signIn(sheet, device) }
+            yield()
+            sheet.request!!.complete(FakeAuthAnswer.Approve)
+            signIn.await()
+        }
+        assertTrue(account.needsAiConsent)
+    }
+
+    @Test
+    fun aiConsentIsNotAskedWhereThePlatformDoesNotNeedIt() {
+        assertFalse(consentAccount(MemoryStore(), asksAiConsent = false).needsAiConsent)
+    }
+
+    @Test
+    fun openingAWorkspaceAlwaysAsksForMissingAiConsent() {
+        val missing = AccountState.SignedIn(AccountProfile(), needsAiConsent = true)
+        assertTrue(missing.asksAiConsent(opening = false, putOff = false))
+        // "Not now" shows the workspace list, but opens nothing.
+        assertFalse(missing.asksAiConsent(opening = false, putOff = true))
+        assertTrue(missing.asksAiConsent(opening = true, putOff = true))
+
+        val agreed = AccountState.SignedIn(AccountProfile(), needsAiConsent = false)
+        assertFalse(agreed.asksAiConsent(opening = true, putOff = false))
+    }
+
     /** A signed-in account with something in every place the app keeps per-account data. */
     private inner class DeletionFixture {
         val tokens = MemoryTokenStore("fake-token")
@@ -560,6 +637,7 @@ class AccountTest {
             putString("account_email", "test@example.com")
             putString("account_workspace_urls", "https://acme.example")
             putString("account_last_workspace", "https://acme.example")
+            putString("ai_consent_accounts", "acc_other\nacc_fake")
             putString("recent_files", "content://doc/1\treport.pdf\tapplication/pdf")
             putString("sharedFolders.ids", "f1")
             putString("sharedFolder.f1", "content://tree/1")
@@ -643,6 +721,7 @@ class AccountTest {
                 listOf("account_id", "account_name", "account_email", "account_workspace_urls").forEach {
                     assertEquals("", store.getString(it).orEmpty(), it)
                 }
+                assertEquals("acc_other", store.getString("ai_consent_accounts"))
                 assertNull(store.getString("recent_files"))
                 assertNull(store.getString("sharedFolders.ids"))
                 assertNull(store.getString("sharedFolder.f1"))

@@ -73,8 +73,14 @@ fun App() {
         val scope = rememberCoroutineScope()
         var signingIn by remember { mutableStateOf(false) }
         var signInError by remember { mutableStateOf<AccountError?>(null) }
+        // Set once the user put off the AI data sharing answer. Also at launch while a deletion may have
+        // happened: the workspace list must ask the server first (see below).
+        var consentPutOff by rememberSaveable { mutableStateOf(account.deletionPending) }
+        // The AI data sharing screen, opened from the account menu.
+        var consentOpened by rememberSaveable { mutableStateOf(false) }
         val signIn: (forceLogin: Boolean) -> Unit = { forceLogin ->
             signingIn = true
+            consentPutOff = false
             signInError = null
             scope.launch {
                 val result = account.signIn(authSheet, deviceInfo(), forceLogin)
@@ -125,8 +131,10 @@ fun App() {
         }
 
         val currentDeleteStep = deleteStep
-        when (val url = openedUrl) {
-            null if currentDeleteStep != null -> DeleteAccountScreen(
+        val url = openedUrl
+        val signedIn = accountState as? AccountState.SignedIn
+        when {
+            url == null && currentDeleteStep != null -> DeleteAccountScreen(
                 step = currentDeleteStep,
                 onContinue = deleteAccount,
                 onCancel = { deleteStep = null },
@@ -134,7 +142,25 @@ fun App() {
                 onDone = { deleteStep = null },
             )
 
-            null -> when (val state = accountState) {
+            // Before any workspace, however it was opened: the one opened last, a tap or a notification.
+            signedIn != null &&
+                (consentOpened || signedIn.asksAiConsent(opening = url != null, putOff = consentPutOff)) ->
+                AiConsentScreen(
+                    agreed = !signedIn.needsAiConsent,
+                    onAgree = {
+                        account.agreeToAiSharing()
+                        consentOpened = false
+                    },
+                    onRefuse = {
+                        account.withdrawAiConsent()
+                        consentPutOff = true
+                        consentOpened = false
+                        openWorkspace(null, null)
+                    },
+                    onDone = { consentOpened = false },
+                )
+
+            url == null -> when (val state = accountState) {
                 // Signed in, the workspaces are the first screen; Back from there leaves the app.
                 is AccountState.SignedIn -> WorkspacesScreen(
                     profile = state.profile,
@@ -142,6 +168,7 @@ fun App() {
                     onOpen = { openWorkspace(it, null) },
                     onSignOut = { scope.launch { account.signOut() } },
                     onDeleteAccount = { deleteStep = DeleteAccountStep.Intro() },
+                    onAiSharing = { consentOpened = true }.takeIf { account.asksAiConsent },
                 )
 
                 is AccountState.SignedOut -> StartScreen {

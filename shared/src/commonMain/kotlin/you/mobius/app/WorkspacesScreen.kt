@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.jetbrains.compose.resources.stringResource
 import you.mobius.app.resources.Res
+import you.mobius.app.resources.ai_data_sharing
 import you.mobius.app.resources.delete_account
 import you.mobius.app.resources.error_delete_account_failed
 import you.mobius.app.resources.error_network
@@ -61,6 +62,7 @@ import you.mobius.app.resources.error_sign_in_denied
 import you.mobius.app.resources.error_sign_in_failed
 import you.mobius.app.resources.error_workspaces_failed
 import you.mobius.app.resources.open_website
+import you.mobius.app.resources.privacy_policy
 import you.mobius.app.resources.sign_in
 import you.mobius.app.resources.sign_out
 import you.mobius.app.resources.signed_out_account_deleted
@@ -84,7 +86,10 @@ internal val DimText = Color.White.copy(alpha = 0.6f)
 /** Errors, failures, and actions that can't be undone. */
 internal val Danger = Color(0xFFFF6B6B)
 
-/** The signed-in account's workspaces, loaded again each time the screen opens. */
+/**
+ * The signed-in account's workspaces, loaded again each time the screen opens. The account menu has
+ * AI data sharing only with [onAiSharing].
+ */
 @Composable
 internal fun WorkspacesScreen(
     profile: AccountProfile,
@@ -92,6 +97,7 @@ internal fun WorkspacesScreen(
     onOpen: (String) -> Unit,
     onSignOut: () -> Unit,
     onDeleteAccount: () -> Unit,
+    onAiSharing: (() -> Unit)? = null,
 ) {
     var result by remember { mutableStateOf<WorkspacesResult?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -120,7 +126,7 @@ internal fun WorkspacesScreen(
                     modifier = Modifier.weight(1f),
                 )
 
-                AccountMenu(profile, onSignOut, onDeleteAccount)
+                AccountMenu(profile, onSignOut, onDeleteAccount, onAiSharing)
             }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(0.dp, 0.dp, 0.dp, 16.dp),
@@ -273,7 +279,13 @@ private fun StatusBadge(status: String) {
 }
 
 @Composable
-private fun AccountMenu(profile: AccountProfile, onSignOut: () -> Unit, onDeleteAccount: () -> Unit) {
+private fun AccountMenu(
+    profile: AccountProfile,
+    onSignOut: () -> Unit,
+    onDeleteAccount: () -> Unit,
+    onAiSharing: (() -> Unit)?,
+) {
+    val uriHandler = LocalUriHandler.current
     var expanded by remember { mutableStateOf(false) }
     val initial = (profile.name.ifBlank { profile.email }).firstOrNull()?.uppercase() ?: "?"
     Box {
@@ -293,6 +305,22 @@ private fun AccountMenu(profile: AccountProfile, onSignOut: () -> Unit, onDelete
                 if (profile.email.isNotBlank()) Text(profile.email, color = DimText, fontSize = 14.sp)
             }
             HorizontalDivider()
+            if (onAiSharing != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.ai_data_sharing)) },
+                    onClick = {
+                        expanded = false
+                        onAiSharing()
+                    },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(Res.string.privacy_policy)) },
+                onClick = {
+                    expanded = false
+                    uriHandler.openUri(MobiusEnvironment.current.privacyPolicy)
+                },
+            )
             DropdownMenuItem(
                 text = { Text(stringResource(Res.string.sign_out)) },
                 onClick = {

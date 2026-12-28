@@ -22,6 +22,8 @@ class MobiusEnvironment private constructor(
      */
     val requiredIssuer: String? = null,
 ) {
+    val privacyPolicy: String get() = "$website/privacy"
+
     /** Where the authorize and delete-account pages send the browser back to. */
     val authRedirectUri: String get() = "$authScheme://auth/callback"
 

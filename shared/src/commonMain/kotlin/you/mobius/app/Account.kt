@@ -56,7 +56,8 @@ sealed interface AccountState {
     /** [reason] says why, when the app signed the user out by itself. */
     data class SignedOut(val reason: SignOutReason? = null) : AccountState
 
-    data class SignedIn(val profile: AccountProfile) : AccountState
+    /** With [needsAiConsent], no workspace may open until [Account.agreeToAiSharing]. */
+    data class SignedIn(val profile: AccountProfile, val needsAiConsent: Boolean = false) : AccountState
 }
 
 sealed interface SignInResult {
@@ -122,6 +123,13 @@ private const val LAST_WORKSPACE_KEY = "account_last_workspace"
 private const val WEB_SESSIONS_KEY = "account_web_sessions"
 
 /**
+ * The IDs of the accounts that agreed to sharing data with AI companies. Kept after signing out, so
+ * signing in again doesn't ask again. When [AiConsentScreen] names more data or companies, use a new
+ * key: the old answers don't cover them.
+ */
+private const val AI_CONSENT_KEY = "ai_consent_accounts"
+
+/**
  * When the delete-account page was opened (epoch milliseconds), while it may be deleting the account.
  * If the app is stopped before the page's answer arrives (rotation, Android ending the process), a
  * 401 within [DELETE_PENDING_WINDOW] then means the account was deleted, and everything is wiped,
@@ -136,20 +144,22 @@ private val LOCAL_DATA_WIPE_TIMEOUT = 10.seconds
 /**
  * The signed-in mobius.you account: the token in [tokens], the profile and the workspace
  * addresses (for notification taps) in [store]. With [webSessionHandoff], the web view is signed in
- * with it too ([needsWebSession]). [localData] is the rest the app keeps for the user, wiped when
- * the account is deleted.
+ * with it too ([needsWebSession]). With [asksAiConsent], each account must agree to sharing data with
+ * AI companies ([AccountState.SignedIn.needsAiConsent]). [localData] is the rest the app keeps for
+ * the user, wiped when the account is deleted.
  */
 class Account(
     private val service: MobiusAccountService,
     private val tokens: TokenStore,
     private val store: KeyValueStore,
     private val webSessionHandoff: Boolean = WEB_SESSION_HANDOFF,
+    internal val asksAiConsent: Boolean = ASKS_AI_CONSENT,
     private val localData: LocalAccountData = LocalAccountData {},
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     private var token: String? = tokens.load()
     private val _state = MutableStateFlow(
-        if (token != null) AccountState.SignedIn(loadProfile()) else AccountState.SignedOut(),
+        if (token != null) signedIn(loadProfile()) else AccountState.SignedOut(),
     )
     val state: StateFlow<AccountState> = _state.asStateFlow()
 
@@ -247,9 +257,21 @@ class Account(
             saveProfile(session.account)
             // A new session: the web view may still be signed in as whoever used the app before.
             store.putString(WEB_SESSIONS_KEY, "")
-            _state.value = AccountState.SignedIn(session.account)
+            _state.value = signedIn(session.account)
         }
         return SignInResult.Success
+    }
+
+    /** The signed-in user agreed to sharing data with AI companies: their workspaces may open. */
+    fun agreeToAiSharing() = answerAiConsent(agreed = true)
+
+    /** The signed-in user takes that back: no workspace opens until they agree again. */
+    fun withdrawAiConsent() = answerAiConsent(agreed = false)
+
+    private fun answerAiConsent(agreed: Boolean) {
+        if (token == null) return
+        saveAiConsent(agreed)
+        _state.value = signedIn(loadProfile())
     }
 
     suspend fun loadWorkspaces(): WorkspacesResult {
@@ -361,6 +383,7 @@ class Account(
             } catch (_: Exception) {
                 // The account is gone either way; what's left can't sign anyone in.
             }
+            saveAiConsent(false)
             forget(SignOutReason.AccountDeleted)
             store.forgetRecentFiles()
             store.forgetSharedFolders()
@@ -395,6 +418,17 @@ class Account(
             DELETE_PENDING_KEY,
         ).forEach { store.putString(it, "") }
         _state.value = AccountState.SignedOut(reason)
+    }
+
+    private fun signedIn(profile: AccountProfile) = AccountState.SignedIn(
+        profile,
+        needsAiConsent = asksAiConsent && profile.id !in storedLines(AI_CONSENT_KEY),
+    )
+
+    private fun saveAiConsent(agreed: Boolean) {
+        val id = loadProfile().id
+        val accounts = storedLines(AI_CONSENT_KEY).toSet()
+        store.putString(AI_CONSENT_KEY, (if (agreed) accounts + id else accounts - id).joinToString("\n"))
     }
 
     private fun storedLines(key: String) = store.getString(key)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
