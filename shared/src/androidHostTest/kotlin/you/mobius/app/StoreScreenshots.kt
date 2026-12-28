@@ -105,12 +105,13 @@ private fun WebCapture(name: String) {
             ?: StoreShot::class.java.getResourceAsStream("/store/android_$name")!!
         resource.use(BitmapFactory::decodeStream).asImageBitmap()
     }
-    // Full width, at the bottom: a capture shorter than the screen (iOS) leaves black above it, like a status bar.
+    // Full width. The iOS capture is shorter than the screen, because the home indicator is cropped off, so it
+    // starts right under the status bar and leaves black at the bottom. The Android one fills the screen.
     Image(
         bitmap = bitmap,
         contentDescription = null,
         contentScale = ContentScale.FillWidth,
-        alignment = Alignment.BottomCenter,
+        alignment = if (store == "ios") Alignment.TopCenter else Alignment.BottomCenter,
         modifier = Modifier.fillMaxSize().background(Color.Black),
     )
 }
