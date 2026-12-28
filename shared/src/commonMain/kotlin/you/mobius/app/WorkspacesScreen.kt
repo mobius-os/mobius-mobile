@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -112,9 +113,13 @@ internal fun WorkspacesScreen(
         if (result !is WorkspacesResult.Loaded) result = null
         result = loadWorkspaces()
     }
-    // The user picks where a shared app opens, if anywhere can open it.
-    val choosing = sharedApp != null &&
-        (result as? WorkspacesResult.Loaded)?.workspaces?.any { it.canOpenSharedApp } == true
+    val workspaces = (result as? WorkspacesResult.Loaded)?.workspaces
+    // The user picks where a shared app opens, if anywhere can open it. If not, a message above the list says why.
+    val choosing = sharedApp != null && workspaces?.any { it.canOpenSharedApp } == true
+    val cannotOpen = sharedApp != null && workspaces != null && !choosing
+    val listState = rememberLazyListState()
+    // A list already on screen would stay at its first workspace, with the message out of view above it.
+    LaunchedEffect(cannotOpen) { if (cannotOpen) listState.scrollToItem(0) }
 
     Column(
         modifier = Modifier
@@ -157,7 +162,7 @@ internal fun WorkspacesScreen(
                 }
             }
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState) {
             when (val current = result) {
                 null, WorkspacesResult.SignedOut -> item { Centered { CircularProgressIndicator(color = Accent) } }
 
@@ -189,7 +194,10 @@ internal fun WorkspacesScreen(
                                 )
                                 Spacer(Modifier.height(16.dp))
                                 if (hasOwn) {
-                                    PrimaryButton(stringResource(Res.string.try_again)) { attempt++ }
+                                    PrimaryButton(stringResource(Res.string.try_again)) {
+                                        result = null
+                                        attempt++
+                                    }
                                 } else {
                                     PrimaryButton(stringResource(Res.string.shared_app_set_up)) {
                                         uriHandler.openUri(sharedAppSetupPage(sharedApp.listing))
