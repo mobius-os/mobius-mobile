@@ -25,11 +25,15 @@ import org.robolectric.annotation.GraphicsMode
 /** The store being rendered, "android" or "ios", for [WebCapture]. */
 private val LocalStore = staticCompositionLocalOf { "android" }
 
-/** One store screenshot: the file name it's saved as, its caption, and the screen it shows. */
+/**
+ * One store screenshot: the file name it's saved as, its caption, and the screen it shows. [ios] is false
+ * for one the App Store listing leaves out.
+ */
 private class StoreShot(
     val name: String,
     val caption: String,
     val subcaption: String,
+    val ios: Boolean = true,
     val screen: @Composable () -> Unit,
 )
 
@@ -64,7 +68,8 @@ private val Shots = listOf(
     StoreShot("4_menu", "All in one place", "Chats, apps and projects, a tap away") {
         WebCapture("workspace_menu.png")
     },
-    StoreShot("5_store", "Discover new apps", "Give your agent new abilities in a tap") {
+    // Not for iOS until the workspace's App Store has another name.
+    StoreShot("5_store", "Discover new apps", "Give your agent new abilities in a tap", ios = false) {
         WebCapture("workspace_store.png")
     },
     StoreShot("6_files", "Bring your files along", "Upload new ones or pick a recent file") {
@@ -145,7 +150,7 @@ class StoreScreenshots {
     }
 
     private fun captureAll(store: String, suffix: String = "") {
-        for (shot in Shots) {
+        for (shot in Shots.filter { store != "ios" || it.ios }) {
             captureRoboImage("${roborazziSystemPropertyOutputDirectory()}/${store}_${shot.name}$suffix.png") {
                 CompositionLocalProvider(LocalStore provides store) {
                     MobiusTheme { StoreFrame(shot.caption, shot.subcaption, aluminum = store == "ios", shot.screen) }
