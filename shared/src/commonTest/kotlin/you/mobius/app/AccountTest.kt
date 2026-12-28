@@ -47,6 +47,9 @@ class AccountTest {
         }
     }
 
+    /** What the app has stored for a signed-in account, next to its token. */
+    private fun signedInStore() = MemoryStore().apply { putString("account_id", "acc_1") }
+
     private val device = DeviceInfo("Test phone", "android")
     private val redirectUri = MobiusEnvironment.Production.authRedirectUri
 
@@ -225,7 +228,7 @@ class AccountTest {
     fun workspacesAreParsed() = runTest {
         val body = """{"workspaces":[{"id":"mob_1","name":"Acme","url":"https://acme.example","status":"stopped",""" +
             """"extra":1}]}"""
-        val store = MemoryStore()
+        val store = signedInStore()
         val account = Account(httpService(HttpStatusCode.OK, body), MemoryTokenStore("saved-token"), store)
         val result = assertIs<WorkspacesResult.Loaded>(account.loadWorkspaces())
         assertEquals(listOf(Workspace("mob_1", "Acme", "https://acme.example", "stopped")), result.workspaces)
@@ -235,7 +238,7 @@ class AccountTest {
     @Test
     fun unauthorizedDeletesTokenAndSignsOutWithMessage() = runTest {
         val tokens = MemoryTokenStore("saved-token")
-        val store = MemoryStore().apply {
+        val store = signedInStore().apply {
             putString("account_email", "a@example.com")
             putString("account_workspace_urls", "https://acme.example")
         }
@@ -255,7 +258,7 @@ class AccountTest {
     fun serverErrorKeepsSessionAndUsesServerMessage() = runTest {
         val tokens = MemoryTokenStore("saved-token")
         val body = """{"error":"unavailable","message":"Down for maintenance."}"""
-        val account = Account(httpService(HttpStatusCode.ServiceUnavailable, body), tokens, MemoryStore())
+        val account = Account(httpService(HttpStatusCode.ServiceUnavailable, body), tokens, signedInStore())
         assertEquals(WorkspacesResult.Failed(AccountError.Server("Down for maintenance.")), account.loadWorkspaces())
         assertEquals("saved-token", tokens.token)
     }
@@ -264,7 +267,7 @@ class AccountTest {
     fun signOutDeletesTokenEvenWhenRevokeFails() = runTest {
         val tokens = MemoryTokenStore("saved-token")
         val service = HttpMobiusAccountService(client = HttpClient(MockEngine { error("offline") }))
-        val account = Account(service, tokens, MemoryStore())
+        val account = Account(service, tokens, signedInStore())
         account.signOut()
         assertNull(tokens.token)
         assertEquals(AccountState.SignedOut(), account.state.value)
@@ -288,7 +291,7 @@ class AccountTest {
 
     @Test
     fun signOutOfflineDeletesThePushTokenLater() = runTest {
-        val store = MemoryStore()
+        val store = signedInStore()
         PushBridge.restoreTokenDeletion(store)
         registerForPush("push-token")
         var deletions = 0
@@ -385,7 +388,7 @@ class AccountTest {
     fun lastWorkspaceIsOnlyOneOfTheAccountsAndClearedOnSignOut() = runTest {
         val body = """{"workspaces":[{"id":"mob_1","name":"Acme","url":"https://acme.example"}]}"""
         val tokens = MemoryTokenStore("saved-token")
-        val store = MemoryStore()
+        val store = signedInStore()
         val account = Account(httpService(HttpStatusCode.OK, body), tokens, store)
         account.loadWorkspaces()
         account.lastWorkspace = "https://acme.example"
@@ -413,7 +416,8 @@ class AccountTest {
                 )
             },
         ) { accountClientDefaults() }
-        val account = Account(HttpMobiusAccountService(client = client), MemoryTokenStore("saved-token"), MemoryStore())
+        val service = HttpMobiusAccountService(client = client)
+        val account = Account(service, MemoryTokenStore("saved-token"), signedInStore())
         assertIs<WorkspacesResult.Failed>(account.loadWorkspaces())
         assertEquals(1, requests)
     }
@@ -449,7 +453,7 @@ class AccountTest {
             Account(
                 webSessionService(HttpStatusCode.OK),
                 MemoryTokenStore("saved-token"),
-                MemoryStore(),
+                signedInStore(),
                 webSessionHandoff = false,
             )
         assertFalse(account.needsWebSession("https://acme.example"))
@@ -459,7 +463,7 @@ class AccountTest {
     fun webSessionHandsOffUntilTheLinkIsUsed() = runTest {
         var body = ""
         val service = webSessionService(HttpStatusCode.OK) { body = it }
-        val account = Account(service, MemoryTokenStore("saved-token"), MemoryStore(), webSessionHandoff = true)
+        val account = Account(service, MemoryTokenStore("saved-token"), signedInStore(), webSessionHandoff = true)
         assertTrue(account.needsWebSession("https://acme.example"))
 
         val first = account.webSessionPage("https://acme.example", "https://acme.example/chat/1")
@@ -480,7 +484,7 @@ class AccountTest {
     @Test
     fun unusedWebSessionLinkIsAskedForAgainAfterRelaunch() = runTest {
         val tokens = MemoryTokenStore("saved-token")
-        val store = MemoryStore()
+        val store = signedInStore()
         val account = Account(webSessionService(HttpStatusCode.OK), tokens, store, webSessionHandoff = true)
         account.webSessionPage("https://acme.example", "https://acme.example")
 
@@ -491,7 +495,7 @@ class AccountTest {
     @Test
     fun webSessionFailureOpensThePageAndTriesAgainNextTime() = runTest {
         val service = webSessionService(HttpStatusCode.ServiceUnavailable)
-        val account = Account(service, MemoryTokenStore("saved-token"), MemoryStore(), webSessionHandoff = true)
+        val account = Account(service, MemoryTokenStore("saved-token"), signedInStore(), webSessionHandoff = true)
         assertEquals(
             FirstPage("https://acme.example"),
             account.webSessionPage("https://acme.example", "https://acme.example"),
@@ -503,7 +507,7 @@ class AccountTest {
     @Test
     fun webSessionUnauthorizedSignsOut() = runTest {
         val tokens = MemoryTokenStore("saved-token")
-        val account = Account(webSessionService(HttpStatusCode.Unauthorized), tokens, MemoryStore(), true)
+        val account = Account(webSessionService(HttpStatusCode.Unauthorized), tokens, signedInStore(), true)
         assertNull(account.webSessionPage("https://acme.example", "https://acme.example"))
         assertNull(tokens.token)
         assertEquals(AccountState.SignedOut(SignOutReason.SessionExpired), account.state.value)
@@ -513,13 +517,14 @@ class AccountTest {
     @Test
     fun webSessionIsNeededAgainAfterSigningOutAndIn() = runTest {
         val tokens = MemoryTokenStore("saved-token")
-        val store = MemoryStore()
+        val store = signedInStore()
         val account = Account(webSessionService(HttpStatusCode.OK), tokens, store, webSessionHandoff = true)
         account.webSessionPage("https://acme.example", "https://acme.example")
         account.webSessionDone("https://acme.example")
         account.signOut()
 
         tokens.token = "saved-token"
+        store.putString("account_id", "acc_1")
         val next = Account(webSessionService(HttpStatusCode.OK), tokens, store, webSessionHandoff = true)
         assertTrue(next.needsWebSession("https://acme.example"))
     }
@@ -610,6 +615,20 @@ class AccountTest {
             signIn.await()
         }
         assertTrue(account.needsAiConsent)
+    }
+
+    @Test
+    fun tokenLeftFromBeforeAReinstallStartsSignedOutSoConsentCanBeSaved() = runTest {
+        // iOS keeps the token in the Keychain when the app is deleted, but nothing in its store.
+        val tokens = MemoryTokenStore("saved-token")
+        val account = Account(SlowService(), tokens, MemoryStore(), asksAiConsent = true)
+        assertEquals(AccountState.SignedOut(), account.state.value)
+        assertNull(tokens.token)
+
+        assertEquals(SignInResult.Success, account.signIn(approvingSheet, device))
+        assertTrue(account.needsAiConsent)
+        account.agreeToAiSharing()
+        assertFalse(account.needsAiConsent)
     }
 
     @Test
@@ -880,7 +899,7 @@ class AccountTest {
     /** Account A, signed in, whose delete-account page was opened lately, with local data to wipe. */
     private inner class SessionFixture {
         val tokens = MemoryTokenStore("token-a")
-        val store = MemoryStore().apply {
+        val store = signedInStore().apply {
             putString("account_email", "a@example.com")
             putString("account_delete_pending", "0")
             putString("recent_files", "content://doc/1\treport.pdf\tapplication/pdf")

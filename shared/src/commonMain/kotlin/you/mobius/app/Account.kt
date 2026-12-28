@@ -157,7 +157,7 @@ class Account(
     private val localData: LocalAccountData = LocalAccountData {},
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
-    private var token: String? = tokens.load()
+    private var token: String? = loadToken()
     private val _state = MutableStateFlow(
         if (token != null) signedIn(loadProfile()) else AccountState.SignedOut(),
     )
@@ -403,6 +403,18 @@ class Account(
     private suspend fun sessionRejected(current: String) {
         if (token != current) return
         if (deletionPending) wipe(current) else forget(SignOutReason.SessionExpired)
+    }
+
+    /**
+     * The saved token, or null if the app doesn't know whose it is: it's then removed, and the user signs in
+     * again. On iOS the Keychain keeps the token when the app is deleted, but [store] is gone, and
+     * without the account's ID no answer to AI data sharing can be saved.
+     */
+    private fun loadToken(): String? {
+        val saved = tokens.load() ?: return null
+        if (loadProfile().id.isNotBlank()) return saved
+        tokens.clear()
+        return null
     }
 
     private fun forget(reason: SignOutReason?) {
