@@ -557,7 +557,8 @@ class AccountTest {
     private fun consentAccount(store: MemoryStore, id: String = "acc_1", asksAiConsent: Boolean = true): Account {
         store.putString("account_id", id)
         return Account(
-            httpService(HttpStatusCode.NoContent),
+            // Not httpService: signing out sends the token in the body, not in the header it checks.
+            HttpMobiusAccountService(client = HttpClient(MockEngine { respondError(HttpStatusCode.NoContent) })),
             MemoryTokenStore("saved-token"),
             store,
             asksAiConsent = asksAiConsent,
