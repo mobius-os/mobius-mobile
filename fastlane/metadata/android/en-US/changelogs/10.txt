@@ -1,0 +1,1 @@
+The app icon now shows the new Möbius logo. The account menu, next to your list of workspaces, now has a link to the privacy policy. Links to mini apps that people share with you now open in the app, in your own workspace, instead of in your browser. Signing out now also stops notifications from that account's workspaces.
