@@ -127,7 +127,7 @@ private const val WEB_SESSIONS_KEY = "account_web_sessions"
  * signing in again doesn't ask again. When [AiConsentScreen] names more data or companies, use a new
  * key: the old answers don't cover them.
  */
-private const val AI_CONSENT_KEY = "ai_consent_accounts"
+private const val AI_CONSENT_KEY = "ai_consent_accounts_2"
 
 /**
  * When the delete-account page was opened (epoch milliseconds), while it may be deleting the account.

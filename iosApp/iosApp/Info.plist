@@ -18,14 +18,14 @@
 	<false/>
 	<!-- The camera opens for the workspace's Camera attachment item (FilePicker). -->
 	<key>NSCameraUsageDescription</key>
-	<string>Your workspace uses the camera to take photos and videos you attach.</string>
+	<string>Your workspace uses the camera when you take a photo or video to attach, for example to ask the AI about it.</string>
 	<!-- The workspace page records audio and uses speech recognition (PlatformWebView.ios.kt). -->
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Your workspace uses the microphone when you record or dictate.</string>
+	<string>Your workspace uses the microphone when you dictate a message or record audio, for example a voice note.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Your workspace turns what you say into text when you dictate.</string>
+	<string>Your workspace turns what you say into text when you dictate, for example to write a message to the AI without typing.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Your workspace uses your location while you share it.</string>
+	<string>Your workspace uses your location while you share it, for example to keep a log of the places you visit. This can go on in the background until you turn it off.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<!-- Location tracking the workspace asks to keep up in the background (IosLocation). -->
