@@ -9,7 +9,7 @@ Sign in with your Möbius account and see every workspace you have. Open any of 
 Sign out or sign in with a different account whenever you need to.
 
 • Bring your files along
-Upload files from your phone, or pick one you uploaded recently. Take a photo or video with the camera and attach it straight away.
+Upload files from your phone, or pick one you uploaded recently, and ask the AI about them.
 
 • Stay in the loop
 Get notified when something in your workspace needs you, and jump straight to the right page.
