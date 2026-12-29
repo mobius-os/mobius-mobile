@@ -38,6 +38,19 @@
                     android:path="/callback"
                     android:scheme="${authScheme}" />
             </intent-filter>
+            <!-- An app shared from the App Store (SharedApp). Android opens these links here once
+                 mobius.you's /.well-known/assetlinks.json names this app's signing certificate. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:host="${linkHost}"
+                    android:pathPrefix="/store/"
+                    android:scheme="https" />
+            </intent-filter>
         </activity>
 
         <service

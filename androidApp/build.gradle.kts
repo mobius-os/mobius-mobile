@@ -58,6 +58,7 @@ android {
         versionName = "1.6"
         // Production: the sign-in redirect's scheme (MobiusEnvironment.authScheme) and mobius.you.
         manifestPlaceholders["authScheme"] = "you.mobius.app"
+        manifestPlaceholders["linkHost"] = "www.mobius.you"
         buildConfigField("boolean", "STAGING", "false")
     }
     keystoreProperties?.let { props ->
@@ -93,6 +94,7 @@ android {
             applicationIdSuffix = ".staging"
             versionNameSuffix = "-staging"
             manifestPlaceholders["authScheme"] = "you.mobius.app.staging"
+            manifestPlaceholders["linkHost"] = "staging.mobius.you"
             buildConfigField("boolean", "STAGING", "true")
         }
     }

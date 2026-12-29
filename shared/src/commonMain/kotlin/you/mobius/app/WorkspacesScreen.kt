@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -38,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
@@ -61,9 +63,14 @@ import you.mobius.app.resources.error_other_account_deleted
 import you.mobius.app.resources.error_sign_in_denied
 import you.mobius.app.resources.error_sign_in_failed
 import you.mobius.app.resources.error_workspaces_failed
+import you.mobius.app.resources.not_now
 import you.mobius.app.resources.open_website
 import you.mobius.app.resources.privacy_policy
+import you.mobius.app.resources.shared_app_needs_own
+import you.mobius.app.resources.shared_app_not_running
+import you.mobius.app.resources.shared_app_set_up
 import you.mobius.app.resources.sign_in
+import you.mobius.app.resources.sign_in_for_shared_app
 import you.mobius.app.resources.sign_out
 import you.mobius.app.resources.signed_out_account_deleted
 import you.mobius.app.resources.signed_out_session_expired
@@ -78,6 +85,7 @@ import you.mobius.app.resources.status_stopped
 import you.mobius.app.resources.try_again
 import you.mobius.app.resources.use_different_account
 import you.mobius.app.resources.workspaces_empty
+import you.mobius.app.resources.workspaces_shared_app
 import you.mobius.app.resources.workspaces_subtitle
 import you.mobius.app.resources.workspaces_title
 
@@ -87,24 +95,35 @@ internal val DimText = Color.White.copy(alpha = 0.6f)
 internal val Danger = Color(0xFFFF6B6B)
 
 /**
- * The signed-in account's workspaces, loaded again each time the screen opens. The account menu has
- * AI data sharing only with [onAiSharing].
+ * The signed-in account's workspaces, loaded again each time the screen opens. With [sharedApp], the
+ * user picks where to open it, or sets up a Möbius for it in the browser if none is their own.
+ * [onSharedAppDone]: the browser has it, or the user went on without it. The account menu has AI data
+ * sharing only with [onAiSharing].
  */
 @Composable
 internal fun WorkspacesScreen(
     profile: AccountProfile,
     loadWorkspaces: suspend () -> WorkspacesResult,
-    onOpen: (String) -> Unit,
+    onOpen: (Workspace) -> Unit,
     onSignOut: () -> Unit,
     onDeleteAccount: () -> Unit,
+    sharedApp: SharedAppLink? = null,
+    onSharedAppDone: () -> Unit = {},
     onAiSharing: (() -> Unit)? = null,
 ) {
     var result by remember { mutableStateOf<WorkspacesResult?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(attempt) {
-        result = null
+    LaunchedEffect(attempt, sharedApp) {
+        if (result !is WorkspacesResult.Loaded) result = null
         result = loadWorkspaces()
     }
+    val workspaces = (result as? WorkspacesResult.Loaded)?.workspaces
+    // The user picks where a shared app opens, if anywhere can open it. If not, a message above the list says why.
+    val choosing = sharedApp != null && workspaces?.any { it.canOpenSharedApp } == true
+    val cannotOpen = sharedApp != null && workspaces != null && !choosing
+    val listState = rememberLazyListState()
+    // A list already on screen would stay at its first workspace, with the message out of view above it.
+    LaunchedEffect(cannotOpen) { if (cannotOpen) listState.scrollToItem(0) }
 
     Column(
         modifier = Modifier
@@ -133,13 +152,21 @@ internal fun WorkspacesScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(Res.string.workspaces_subtitle),
+                    text = stringResource(
+                        if (choosing) Res.string.workspaces_shared_app else Res.string.workspaces_subtitle,
+                    ),
                     color = Color.Gray,
                     fontSize = 14.sp,
+                    modifier = Modifier.weight(1f),
                 )
+                if (choosing) {
+                    TextButton(onClick = onSharedAppDone) {
+                        Text(stringResource(Res.string.not_now), color = Color.White)
+                    }
+                }
             }
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState) {
             when (val current = result) {
                 null, WorkspacesResult.SignedOut -> item { Centered { CircularProgressIndicator(color = Accent) } }
 
@@ -151,20 +178,56 @@ internal fun WorkspacesScreen(
                     }
                 }
 
-                is WorkspacesResult.Loaded -> if (current.workspaces.isEmpty()) {
-                    item {
-                        val uriHandler = LocalUriHandler.current
-                        Centered {
-                            Text(stringResource(Res.string.workspaces_empty), color = Color.White, fontSize = 18.sp)
-                            Spacer(Modifier.height(16.dp))
-                            PrimaryButton(stringResource(Res.string.open_website)) {
-                                uriHandler.openUri(MobiusEnvironment.current.website)
+                is WorkspacesResult.Loaded -> {
+                    if (sharedApp != null && !choosing) {
+                        val hasOwn = current.workspaces.any { it.isOwn }
+                        item {
+                            val uriHandler = LocalUriHandler.current
+                            Centered {
+                                Text(
+                                    stringResource(
+                                        if (hasOwn) {
+                                            Res.string.shared_app_not_running
+                                        } else {
+                                            Res.string.shared_app_needs_own
+                                        },
+                                    ),
+                                    color = Color.White,
+                                    fontSize = 18.sp,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Spacer(Modifier.height(16.dp))
+                                if (hasOwn) {
+                                    PrimaryButton(stringResource(Res.string.try_again)) {
+                                        result = null
+                                        attempt++
+                                    }
+                                } else {
+                                    PrimaryButton(stringResource(Res.string.shared_app_set_up)) {
+                                        uriHandler.openUri(sharedAppSetupPage(sharedApp.listing))
+                                        onSharedAppDone()
+                                    }
+                                }
+                            }
+                        }
+                    } else if (current.workspaces.isEmpty()) {
+                        item {
+                            val uriHandler = LocalUriHandler.current
+                            Centered {
+                                Text(stringResource(Res.string.workspaces_empty), color = Color.White, fontSize = 18.sp)
+                                Spacer(Modifier.height(16.dp))
+                                PrimaryButton(stringResource(Res.string.open_website)) {
+                                    uriHandler.openUri(MobiusEnvironment.current.website)
+                                }
                             }
                         }
                     }
-                } else {
                     items(current.workspaces, key = { it.id }) { workspace ->
-                        WorkspaceRow(workspace, onOpen = { onOpen(workspace.url) })
+                        WorkspaceRow(
+                            workspace,
+                            enabled = !choosing || workspace.canOpenSharedApp,
+                            onOpen = { onOpen(workspace) },
+                        )
                     }
                 }
             }
@@ -213,14 +276,15 @@ private fun PrimaryButton(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun WorkspaceRow(workspace: Workspace, onOpen: () -> Unit) {
+private fun WorkspaceRow(workspace: Workspace, enabled: Boolean, onOpen: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
+            .alpha(if (enabled) 1f else 0.4f)
             .clip(RoundedCornerShape(16.dp))
             .border(1.dp, Accent.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
-            .clickable(onClick = onOpen)
+            .clickable(enabled = enabled, onClick = onOpen)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -376,7 +440,8 @@ internal fun StartIntro() {
 
 /**
  * The start screen's sign-in part: the button, a link to sign in with another account than the one the
- * browser is signed in to, and below them why the user was signed out or sign-in failed.
+ * browser is signed in to, and below them why the user was signed out or sign-in failed. With
+ * [forSharedApp] it says that an app someone shared waits for the sign-in.
  */
 @Composable
 internal fun SignInSection(
@@ -385,8 +450,17 @@ internal fun SignInSection(
     error: AccountError?,
     onSignIn: () -> Unit,
     onUseDifferentAccount: () -> Unit,
+    forSharedApp: Boolean = false,
 ) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (forSharedApp) {
+            Text(
+                text = stringResource(Res.string.sign_in_for_shared_app),
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+        }
         StartButton(stringResource(Res.string.sign_in), loading = signingIn, onClick = onSignIn)
         TextButton(onClick = onUseDifferentAccount, enabled = !signingIn) {
             Text(stringResource(Res.string.use_different_account), color = DimText)

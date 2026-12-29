@@ -59,6 +59,10 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent) {
         if (AuthRedirects.handle(intent)) return
         intent.getStringExtra(EXTRA_URL)?.let(PushBridge::openFromNotification)
+        // Coming back from the recent apps repeats the link that once started the activity.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            intent.dataString?.let(SharedApp::open)
+        }
     }
 
     private fun registerForPush() {
