@@ -7,5 +7,5 @@ APP_DISPLAY_NAME=Möbius
 // Which mobius.you the app talks to (MobiusEnvironment in the shared code): production or staging.
 MOBIUS_ENVIRONMENT=production
 
-CURRENT_PROJECT_VERSION=1
+CURRENT_PROJECT_VERSION=2
 MARKETING_VERSION=1.0
