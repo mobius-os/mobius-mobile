@@ -45,7 +45,7 @@
     <string name="ai_consent_what">Your messages, the files and photos you attach, and whatever the AI reads to help you. That can include your files, notes, app data, connected accounts and, if you turn it on, your location.</string>
     <string name="ai_consent_who_title">Who receives it</string>
     <string name="ai_consent_who">The company whose model you use: Anthropic (Claude), OpenAI (Codex) or Google (Gemini).</string>
-    <string name="ai_consent_who_hosted">Models hosted by Möbius: OpenRouter and the company that runs the model.</string>
+    <string name="ai_consent_who_hosted">Models hosted by Möbius: Fireworks AI, which runs them.</string>
     <string name="ai_consent_who_other">Any other AI provider you add to your workspace yourself.</string>
     <string name="ai_consent_change">Your workspaces open once you agree. To change your mind later, open AI data sharing in the account menu, next to the list of your workspaces. To get back to that list from an open workspace, sign out in its Settings, then sign in again.</string>
     <string name="ai_consent_stop_effect">You agreed to this. If you stop, this phone no longer opens your workspaces until you agree again. Anything already running in a workspace, such as a scheduled task, goes on until you turn it off there.</string>

@@ -657,7 +657,7 @@ class AccountTest {
             putString("account_email", "test@example.com")
             putString("account_workspace_urls", "https://acme.example")
             putString("account_last_workspace", "https://acme.example")
-            putString("ai_consent_accounts", "acc_other\nacc_fake")
+            putString("ai_consent_accounts_2", "acc_other\nacc_fake")
             putString("recent_files", "content://doc/1\treport.pdf\tapplication/pdf")
             putString("sharedFolders.ids", "f1")
             putString("sharedFolder.f1", "content://tree/1")
@@ -741,7 +741,7 @@ class AccountTest {
                 listOf("account_id", "account_name", "account_email", "account_workspace_urls").forEach {
                     assertEquals("", store.getString(it).orEmpty(), it)
                 }
-                assertEquals("acc_other", store.getString("ai_consent_accounts"))
+                assertEquals("acc_other", store.getString("ai_consent_accounts_2"))
                 assertNull(store.getString("recent_files"))
                 assertNull(store.getString("sharedFolders.ids"))
                 assertNull(store.getString("sharedFolder.f1"))
