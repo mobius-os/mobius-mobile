@@ -1,0 +1,1 @@
+The app icon now shows the new Möbius logo. The account menu, next to your list of workspaces, now has a link to the privacy policy.
