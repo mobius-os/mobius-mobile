@@ -110,9 +110,10 @@ and, as `*_medium.png`, 1206×2622 for the App Store, plus Play's 1024×500 feat
   [capture-web-screens.sh](./scripts/capture-web-screens.sh). If a page is still loading in a capture, give it more
   time, e.g. `LOAD_WAIT=12 PAGE_WAIT=6 ./gradlew captureWebScreens`.
 
-  Two of the current iOS captures are edited by hand, and a new capture overwrites them: `ios_workspace_menu.png` has
-  sample chat titles instead of real ones, and `ios_workspace_store.png` has no "App Store" title in its header. Remove
-  that title again after each capture, until the store is renamed in the workspace.
+  Three of the current captures are edited by hand, and a new capture overwrites them: `android_workspace_menu.png` and
+  `ios_workspace_menu.png` have sample chat titles instead of real ones, and `ios_workspace_store.png` has no "App
+  Store" title in its header. After each capture, check that both menus show only sample chat titles and replace any real
+  one, and remove the "App Store" title again until the store is renamed in the workspace.
 
 Look through the images in [/fastlane](./fastlane) before committing them.
 

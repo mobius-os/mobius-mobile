@@ -12,8 +12,10 @@
 # recent chat title as it is, and it goes into the store listings. Needs adb (Android SDK) and AXe
 # (`brew install cameroncooke/axe/axe`).
 #
-# After running for iOS: remove the "App Store" title from the header of ios_workspace_store.png again,
-# until the store is renamed in the workspace. The captures overwrite the edited images.
+# After running: the captures overwrite the images that were edited by hand. Check that
+# android_workspace_menu.png and ios_workspace_menu.png show only sample chat titles, and replace any
+# real one. For iOS, also remove the "App Store" title from the header of ios_workspace_store.png
+# again, until the store is renamed in the workspace.
 #
 # Both platforms are switched off for now, see ANDROID_POSITIONS_CURRENT and IOS_POSITIONS_CURRENT.
 #
