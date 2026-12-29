@@ -19,9 +19,9 @@
 	<!-- The camera opens for the workspace's Camera attachment item (FilePicker). -->
 	<key>NSCameraUsageDescription</key>
 	<string>Your workspace uses the camera when you take a photo or video to attach, for example to ask the AI about it.</string>
-	<!-- The workspace page records audio and uses speech recognition (PlatformWebView.ios.kt). -->
+	<!-- The workspace page records audio, makes calls and uses speech recognition (PlatformWebView.ios.kt). -->
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Your workspace uses the microphone when you dictate a message or record audio, for example a voice note.</string>
+	<string>Your workspace uses the microphone when you dictate a message, record audio or video, or make a call, for example to speak a message to the AI.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Your workspace turns what you say into text when you dictate, for example to write a message to the AI without typing.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
