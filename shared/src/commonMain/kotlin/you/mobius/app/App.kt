@@ -24,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -105,10 +106,14 @@ fun App() {
         // Starts on the workspace opened last, so the user doesn't have to pick it every time.
         // Not while a deletion may have happened: the workspace list first asks the server, which wipes if so.
         var openedUrl by rememberSaveable {
-            mutableStateOf(account.lastWorkspace.takeUnless { account.deletionPending })
+            mutableStateOf(
+                account.lastWorkspace.takeUnless { account.deletionPending || SharedApp.link.value != null },
+            )
         }
         // A page inside the opened workspace to start on instead of its own address.
         var startUrl by rememberSaveable { mutableStateOf<String?>(null) }
+        // Counts up to open the same page again, when the user left it and opens its shared link once more.
+        var sharedOpenings by rememberSaveable { mutableIntStateOf(0) }
 
         // Location is tracked for the open workspace only (in the background too); leaving it stops that.
         val openWorkspace = { workspace: String?, start: String? ->
@@ -130,9 +135,33 @@ fun App() {
                 ?.let { workspace -> openWorkspace(workspace, target) }
         }
 
+        // An app someone shared opens on its App Store page in the user's workspace: straight away if they
+        // have one running, else in the one they pick from the list. Signed out, it waits for the sign-in.
+        val sharedApp by SharedApp.link.collectAsState()
+        // Whether it waits for the user: the app looked, and couldn't open it by itself.
+        var sharedAppAsks by remember { mutableStateOf(false) }
+        val openSharedApp = { workspace: String, link: SharedAppLink ->
+            SharedApp.done()
+            sharedOpenings++
+            openWorkspace(workspace, storePage(workspace, link.listing))
+        }
+        val signedIn = accountState as? AccountState.SignedIn
+        LaunchedEffect(sharedApp, signedIn != null, deleting) {
+            sharedAppAsks = false
+            val link = sharedApp ?: return@LaunchedEffect
+            if (signedIn == null || deleting) return@LaunchedEffect
+            val only = (account.loadWorkspaces() as? WorkspacesResult.Loaded)?.workspaces
+                ?.filter { it.canOpenSharedApp }?.singleOrNull()
+            if (only != null) {
+                openSharedApp(only.url, link)
+            } else {
+                sharedAppAsks = true
+                openWorkspace(null, null)
+            }
+        }
+
         val currentDeleteStep = deleteStep
         val url = openedUrl
-        val signedIn = accountState as? AccountState.SignedIn
         when {
             url == null && currentDeleteStep != null -> DeleteAccountScreen(
                 step = currentDeleteStep,
@@ -165,8 +194,21 @@ fun App() {
                 is AccountState.SignedIn -> WorkspacesScreen(
                     profile = state.profile,
                     loadWorkspaces = account::loadWorkspaces,
-                    onOpen = { openWorkspace(it, null) },
-                    onSignOut = { scope.launch { account.signOut() } },
+                    sharedApp = sharedApp?.takeIf { sharedAppAsks },
+                    onOpen = { workspace ->
+                        val link = sharedApp
+                        if (link != null && workspace.canOpenSharedApp) {
+                            openSharedApp(workspace.url, link)
+                        } else {
+                            SharedApp.done()
+                            openWorkspace(workspace.url, null)
+                        }
+                    },
+                    onSharedAppDone = SharedApp::done,
+                    onSignOut = {
+                        SharedApp.done()
+                        scope.launch { account.signOut() }
+                    },
                     onDeleteAccount = { deleteStep = DeleteAccountStep.Intro() },
                     onAiSharing = { consentOpened = true }.takeIf { account.asksAiConsent },
                 )
@@ -175,6 +217,7 @@ fun App() {
                     SignInSection(
                         signingIn = signingIn,
                         signedOutReason = state.reason,
+                        forSharedApp = sharedApp != null,
                         error = signInError,
                         onSignIn = { signIn(false) },
                         onUseDifferentAccount = { signIn(true) },
@@ -182,7 +225,7 @@ fun App() {
                 }
             }
 
-            else -> key(url, startUrl) {
+            else -> key(url, startUrl, sharedOpenings) {
                 val page = startUrl ?: url
                 // Whether the web view may open the workspace at all, see WorkspaceChecker.
                 var checked by remember { mutableStateOf(!workspaceChecker.needed) }

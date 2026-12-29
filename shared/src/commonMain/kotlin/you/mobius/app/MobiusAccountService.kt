@@ -37,9 +37,19 @@ data class FirstPage(val url: String, val headers: Map<String, String> = emptyMa
 data class AccountProfile(val id: String = "", val email: String = "", val name: String = "")
 
 @Serializable
-data class Workspace(val id: String, val name: String, val url: String, val status: String = STATUS_RUNNING)
+data class Workspace(
+    val id: String,
+    val name: String,
+    val url: String,
+    val status: String = STATUS_RUNNING,
+    val kind: String = "owned",
+) {
+    /** Not one that someone else shared with the user: only its owner installs apps in it. */
+    val isOwn: Boolean get() = kind != KIND_SHARED
+}
 
 const val STATUS_RUNNING = "running"
+private const val KIND_SHARED = "shared"
 
 @Serializable
 data class DeviceInfo(val name: String, val platform: String)

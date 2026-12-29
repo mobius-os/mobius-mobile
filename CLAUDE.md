@@ -32,6 +32,8 @@ Three modules/projects:
 - `:androidApp` — thin Android application; `MainActivity` hosts the shared `App()`. Only this module uses `com.android.application`.
 - `iosApp/` — Xcode project (SwiftUI entry `iOSApp.swift`/`ContentView.swift`) embedding the shared Compose UI via `MainViewController`. Not part of the Gradle build.
 
+Links to shared App Store apps (`https://www.mobius.you/store/<listing>`, `staging.mobius.you` in the staging app) open in the app: Android through the `autoVerify` intent filter, iOS through the associated domains entitlement, both ending in `SharedApp.open` (shared code), which `App.kt` turns into the App Store page of the user's workspace. The phone does so only once mobius.you's `/.well-known/assetlinks.json` or `/.well-known/apple-app-site-association` names this app; `staging.mobius.you` is behind a login, so there the phone can't read them.
+
 New cross-platform code goes in `shared/src/commonMain`; use `expect`/`actual` (as with `SystemBackHandler` in `Platform.kt` or `rememberAuthSheet` in `Account.kt`) for platform-specific APIs. Targets are `iosArm64` and `iosSimulatorArm64` only (no x64 simulator).
 
 On iOS the user agrees to sharing data with AI companies before any workspace opens (`AiConsentScreen`, App Review guideline 5.1.2(i)); `App.kt` checks it in front of the web view, so every way of opening a workspace goes through it. The answer is kept per account (`Account.agreeToAiSharing`). When the screen names more data or companies, change `AI_CONSENT_KEY` so everyone is asked again, and keep it in line with mobius.you/privacy.

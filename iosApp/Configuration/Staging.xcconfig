@@ -5,6 +5,7 @@
 PRODUCT_BUNDLE_IDENTIFIER=you.mobius.app.staging
 APP_DISPLAY_NAME=Möbius Staging
 MOBIUS_ENVIRONMENT=staging
+LINK_HOST=staging.mobius.you
 
 // The Kotlin framework only knows debug and release.
 KOTLIN_FRAMEWORK_BUILD_TYPE=release
