@@ -48,6 +48,7 @@ class StagingWebViewTest {
                 firstPage = FirstPage("https://example.mobius.you/"),
                 onWorkspaceLoaded = {},
                 onSignOut = {},
+                onAiSharing = {},
                 onPageColor = {},
                 onBlockedPage = {},
                 modifier = Modifier,

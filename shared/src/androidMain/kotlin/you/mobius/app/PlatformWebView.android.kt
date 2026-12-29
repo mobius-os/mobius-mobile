@@ -89,6 +89,7 @@ actual fun PlatformWebView(
     firstPage: FirstPage,
     onWorkspaceLoaded: () -> Unit,
     onSignOut: () -> Unit,
+    onAiSharing: () -> Unit,
     onPageColor: (Color?) -> Unit,
     onBlockedPage: (BlockedPage) -> Unit,
     modifier: Modifier,

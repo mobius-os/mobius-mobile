@@ -1,3 +1,5 @@
+import java.awt.image.BufferedImage
+import javax.imageio.ImageIO
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -157,5 +159,22 @@ tasks.register<Sync>("storeScreenshots") {
             "metadata/android/en-US/images/featureGraphic.png",
             "screenshots/**",
         )
+    }
+    // App Store Connect refuses images with an alpha channel, which Roborazzi always writes.
+    val iosScreenshots = fastlane.dir("screenshots/ios/en-US").asFile
+    doLast {
+        iosScreenshots.listFiles { file -> file.extension == "png" }.orEmpty().forEach { file ->
+            val image = ImageIO.read(file)
+            val opaque = BufferedImage(
+                image.width,
+                image.height,
+                BufferedImage.TYPE_INT_RGB,
+            )
+            opaque.createGraphics().apply {
+                drawImage(image, 0, 0, null)
+                dispose()
+            }
+            ImageIO.write(opaque, "png", file)
+        }
     }
 }
