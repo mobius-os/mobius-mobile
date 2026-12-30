@@ -4,8 +4,8 @@
 # shared/src/androidHostTest/resources/store/<android|ios>_workspace_<shot>.png and regenerates the
 # store images.
 #
-# Usage: ./gradlew captureWebScreens [-Pplatform=android|ios]
-#    or: scripts/capture-web-screens.sh [android|ios|all]   (default: all)
+# Usage: WORKSPACE_HOST=<address> ./gradlew captureWebScreens [-Pplatform=android|ios]
+#    or: WORKSPACE_HOST=<address> scripts/capture-web-screens.sh [android|ios|all]   (default: all)
 #
 # Before running: the app is installed and signed in on both devices, with a workspace that has only
 # sample chats, among them "Habit tracker", and the pinned App Store. The menu capture shows every
@@ -33,7 +33,7 @@ trap 'rm -rf "$TMP"' EXIT
 ADB="${ADB:-$(command -v adb || echo "$HOME/Library/Android/sdk/platform-tools/adb")}"
 APP_ID="you.mobius.app"
 # The workspace's address as the native workspaces list shows it, to open it when the app starts there.
-WORKSPACE_HOST="${WORKSPACE_HOST:-mobius-production-cb07.up.railway.app}"
+WORKSPACE_HOST="${WORKSPACE_HOST:?Set it to the workspace address shown in the app, e.g. alex.mobius.you}"
 LOAD_WAIT="${LOAD_WAIT:-8}"  # seconds for the app and workspace to load after a launch
 PAGE_WAIT="${PAGE_WAIT:-4}"  # seconds for a page to load after a tap
 MENU_WAIT=2

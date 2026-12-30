@@ -102,6 +102,8 @@ and, as `*_medium.png`, 1206×2622 for the App Store, plus Play's 1024×500 feat
   - Start an Android emulator (1080×2400) and an iPhone 17 simulator, both with the app installed and signed in to a
     workspace that has a "Habit tracker" chat and the App Store pinned in its side menu. Use a workspace with **only
     sample chats**: the menu capture shows every recent chat title, and it goes into the store listings.
+  - Set `WORKSPACE_HOST` to that workspace's address as the app's workspace list shows it, e.g.
+    `export WORKSPACE_HOST=alex.mobius.you`.
   - Install [AXe](https://github.com/cameroncooke/AXe), which taps in the iOS simulator:
     `brew install cameroncooke/axe/axe`.
 
@@ -117,6 +119,10 @@ and, as `*_medium.png`, 1206×2622 for the App Store, plus Play's 1024×500 feat
   logo, and remove the "App Store" title again until the store is renamed in the workspace.
 
 Look through the images in [/fastlane](./fastlane) before committing them.
+
+## License
+
+[MIT](LICENSE)
 
 ---
 
